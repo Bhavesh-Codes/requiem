@@ -6,11 +6,13 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { importPdfFile, MAX_PDF_PAGES } from "@/lib/pdf/importPdf";
 import { imagesToPdf } from "@/lib/pdf/imagesToPdf";
-import { FileUp, NotebookPen, X, Loader2 } from "lucide-react";
+import { Button, Dialog, cx, inputClass, selectClass } from "@/components/ui/kit";
+import { FileUp, NotebookPen, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 const ACCEPT = "application/pdf,.pdf,image/png,image/jpeg,image/webp,.txt,.md,.markdown,text/plain,text/markdown";
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+const labelClass = "flex flex-col gap-1.5 text-xs font-bold uppercase tracking-wide text-black/60";
 
 type Kind = "pdf" | "image" | "text";
 
@@ -28,8 +30,8 @@ function errText(err: unknown) {
 
 function Terms({ agreed, setAgreed }: { agreed: boolean; setAgreed: (v: boolean) => void }) {
   return (
-    <label className="flex items-start gap-2 rounded-lg bg-zinc-50 border border-zinc-200 p-3 text-xs text-zinc-700">
-      <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5" />
+    <label className="flex items-start gap-2 rounded-2xl border-2 border-black bg-brand-pale-yellow p-3 text-xs font-medium">
+      <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 accent-black" />
       <span>
         I have the right to share this: it&apos;s my own work, or I have permission to share it. Copyrighted or
         inappropriate material can be reported and removed.
@@ -50,40 +52,37 @@ export function AddToLibraryDialog({
 }) {
   const [tab, setTab] = useState<"upload" | "notebook">("upload");
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-xl w-full max-w-lg shadow-lg flex flex-col max-h-[90vh]">
-        <div className="flex items-center gap-2 px-5 pt-4">
-          <h3 className="font-semibold text-zinc-900 flex-1">Add to the library</h3>
-          <button onClick={onClose} aria-label="Close" className="text-zinc-400 hover:text-zinc-900"><X size={18} /></button>
-        </div>
-        <div className="flex gap-1 px-5 pt-3" role="tablist">
-          {([["upload", "Upload a file", FileUp], ["notebook", "From my notebooks", NotebookPen]] as const).map(([key, label, Icon]) => (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm ${tab === key ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}
-            >
-              <Icon size={14} /> {label}
-            </button>
-          ))}
-        </div>
-        <div className="px-5 py-4 overflow-y-auto">
-          {!canPublish && (
-            <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              A curator reviews what members add before it appears in the library. Curators publish straight away;
-              you can ask to become one on the Members tab.
-            </p>
-          )}
-          {tab === "upload" ? (
-            <UploadForm groupId={groupId} canPublish={canPublish} onDone={onClose} />
-          ) : (
-            <FromNotebook groupId={groupId} canPublish={canPublish} onDone={onClose} />
-          )}
-        </div>
+    <Dialog title="Add to the library" onClose={onClose} width="max-w-lg">
+      <div className="flex gap-1.5" role="tablist">
+        {([["upload", "Upload a file", FileUp], ["notebook", "From my notebooks", NotebookPen]] as const).map(([key, label, Icon]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={cx(
+              "flex h-8 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition-colors",
+              tab === key ? "bg-black text-white" : "hover:bg-black/10",
+            )}
+          >
+            <Icon size={14} /> {label}
+          </button>
+        ))}
       </div>
-    </div>
+      <div className="-mx-1 mt-4 overflow-y-auto px-1">
+        {!canPublish && (
+          <p className="mb-3 rounded-2xl border-2 border-black bg-brand-pale-orange px-3 py-2 text-xs font-semibold">
+            A curator reviews what members add before it appears in the library. Curators publish straight away;
+            you can ask to become one on the Members tab.
+          </p>
+        )}
+        {tab === "upload" ? (
+          <UploadForm groupId={groupId} canPublish={canPublish} onDone={onClose} />
+        ) : (
+          <FromNotebook groupId={groupId} canPublish={canPublish} onDone={onClose} />
+        )}
+      </div>
+    </Dialog>
   );
 }
 
@@ -176,33 +175,33 @@ function UploadForm({ groupId, canPublish, onDone }: { groupId: Id<"groups">; ca
           e.preventDefault();
           pick(e.dataTransfer.files);
         }}
-        className="rounded-xl border-2 border-dashed border-zinc-300 px-4 py-6 text-center text-sm text-zinc-600 hover:border-zinc-400 hover:bg-zinc-50"
+        className="rounded-3xl border-2 border-dashed border-black/50 bg-brand-soft-blue/40 px-4 py-6 text-center text-sm font-semibold transition-colors hover:bg-brand-pale-blue"
       >
         {files.length === 0 ? (
           <>
-            <FileUp size={20} className="mx-auto mb-1 text-zinc-400" />
+            <FileUp size={22} className="mx-auto mb-1 text-black/50" />
             Choose or drop a PDF, photos of notes, or a text file
-            <span className="block text-xs text-zinc-400 mt-1">PDF up to 25 MB and {MAX_PDF_PAGES} pages</span>
+            <span className="mt-1 block text-xs font-medium text-black/50">PDF up to 25 MB and {MAX_PDF_PAGES} pages</span>
           </>
         ) : (
-          <span className="text-zinc-800">{files.length === 1 ? files[0].name : `${files.length} images, combined into one item`}</span>
+          <span>{files.length === 1 ? files[0].name : `${files.length} images, combined into one item`}</span>
         )}
       </button>
-      {problem && <p className="text-xs text-red-600">{problem}</p>}
-      <label className="text-xs text-zinc-600 flex flex-col gap-1">
+      {problem && <p className="text-xs font-semibold text-red-600">{problem}</p>}
+      <label className={labelClass}>
         Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. DBMS Unit 3 slides" className="rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. DBMS Unit 3 slides" className={inputClass} />
       </label>
       <Terms agreed={agreed} setAgreed={setAgreed} />
       <div className="flex items-center justify-end gap-2">
-        {progress && <span className="flex-1 flex items-center gap-1.5 text-xs text-zinc-500"><Loader2 size={12} className="animate-spin" /> {progress}</span>}
-        <button
-          disabled={!kind || !!problem || !agreed || progress !== null}
-          onClick={() => void onUpload()}
-          className="rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-40"
-        >
+        {progress && (
+          <span className="flex flex-1 items-center gap-1.5 text-xs font-semibold text-black/60">
+            <Loader2 size={12} className="animate-spin" /> {progress}
+          </span>
+        )}
+        <Button variant="accent" disabled={!kind || !!problem || !agreed || progress !== null} onClick={() => void onUpload()}>
           {canPublish ? "Add to library" : "Submit for review"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -219,7 +218,7 @@ function FromNotebook({ groupId, canPublish, onDone }: { groupId: Id<"groups">; 
 
   return (
     <div className="flex flex-col gap-3">
-      <label className="text-xs text-zinc-600 flex flex-col gap-1">
+      <label className={labelClass}>
         Notebook
         <select
           value={projectId}
@@ -227,7 +226,7 @@ function FromNotebook({ groupId, canPublish, onDone }: { groupId: Id<"groups">; 
             setProjectId(e.target.value as Id<"projects">);
             setWhat("notebook");
           }}
-          className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm"
+          className={selectClass}
         >
           <option value="">{projects === undefined ? "Loading…" : "Choose a notebook…"}</option>
           {(projects ?? []).map((p) => (
@@ -236,9 +235,9 @@ function FromNotebook({ groupId, canPublish, onDone }: { groupId: Id<"groups">; 
         </select>
       </label>
       {projectId && (
-        <label className="text-xs text-zinc-600 flex flex-col gap-1">
+        <label className={labelClass}>
           What to share
-          <select value={what} onChange={(e) => setWhat(e.target.value)} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+          <select value={what} onChange={(e) => setWhat(e.target.value)} className={selectClass}>
             <option value="notebook">The whole notebook, with my handwriting</option>
             {(sources ?? []).map((s) => (
               <option key={s._id} value={s._id}>Only the PDF: {s.name}</option>
@@ -246,13 +245,14 @@ function FromNotebook({ groupId, canPublish, onDone }: { groupId: Id<"groups">; 
           </select>
         </label>
       )}
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs font-medium text-black/60">
         The group gets a read-only copy of it as it is now. Later edits stay private until you share it again,
         which updates the group&apos;s copy.
       </p>
       <Terms agreed={agreed} setAgreed={setAgreed} />
       <div className="flex justify-end">
-        <button
+        <Button
+          variant="accent"
           disabled={!projectId || !agreed || busy}
           onClick={async () => {
             if (!projectId) return;
@@ -275,10 +275,9 @@ function FromNotebook({ groupId, canPublish, onDone }: { groupId: Id<"groups">; 
               setBusy(false);
             }
           }}
-          className="rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-40"
         >
           {canPublish ? "Add to library" : "Submit for review"}
-        </button>
+        </Button>
       </div>
     </div>
   );

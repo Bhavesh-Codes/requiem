@@ -4,6 +4,7 @@ import { use } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AuthGate } from "./AuthGate";
+import { AppLogo, buttonClass } from "@/components/ui/kit";
 
 export function ComingSoon({
   params,
@@ -17,14 +18,12 @@ export function ComingSoon({
   const { projectId } = use(params);
   return (
     <AuthGate>
-      <div className="min-h-screen bg-zinc-50 flex flex-col items-center justify-center gap-3 text-center px-4">
-        <h1 className="text-2xl font-semibold text-zinc-900">{title}</h1>
-        <p className="text-zinc-500 text-sm">Coming in {phase}.</p>
-        <Link
-          href={`/project/${projectId}`}
-          className="mt-2 flex items-center gap-1.5 text-sm text-zinc-600 hover:text-zinc-900"
-        >
-          <ArrowLeft size={14} /> Back to notes
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-brand-paper px-4 text-center">
+        <AppLogo />
+        <h1 className="mt-4 font-display text-5xl tracking-tight">{title}</h1>
+        <p className="text-sm font-semibold text-black/60">Coming in {phase}.</p>
+        <Link href={`/project/${projectId}`} className={buttonClass("outline", "md", "mt-2")}>
+          <ArrowLeft size={15} /> Back to notes
         </Link>
       </div>
     </AuthGate>

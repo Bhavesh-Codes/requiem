@@ -441,13 +441,13 @@ export function CanvasBoard({ data, meta, onCommit, readOnly = false }: Props) {
   return (
     <div
       ref={scrollRef}
-      className="flex-1 overflow-auto bg-zinc-100"
+      className="flex-1 overflow-auto bg-brand-lilac bg-[radial-gradient(rgba(59,48,143,0.16)_1px,transparent_1px)] [background-size:22px_22px]"
       style={{ touchAction: "none" }}
     >
       <div className="min-w-fit min-h-full flex justify-center p-8">
         <div
           ref={pageRef}
-          className="relative bg-white shadow-md"
+          className="relative bg-white shadow-[0_1px_0_rgba(0,0,0,0.2),0_14px_34px_rgba(59,48,143,0.25)]"
           data-page-height-units={heightUnits}
           style={{
             width: cssWidth,
@@ -500,7 +500,7 @@ export function CanvasBoard({ data, meta, onCommit, readOnly = false }: Props) {
           {/* selection rectangle while dragging */}
           {selBox && (
             <div
-              className="absolute border border-blue-500 bg-blue-500/10 pointer-events-none"
+              className="absolute border border-brand-magenta bg-brand-magenta/10 pointer-events-none"
               style={{
                 left: Math.min(selBox.x1, selBox.x2) * k,
                 top: Math.min(selBox.y1, selBox.y2) * k,
@@ -513,7 +513,7 @@ export function CanvasBoard({ data, meta, onCommit, readOnly = false }: Props) {
           {/* committed selection bounds */}
           {selB && tool === "select" && (
             <div
-              className="absolute border-2 border-blue-500 border-dashed pointer-events-none"
+              className="absolute border-2 border-brand-magenta border-dashed pointer-events-none"
               style={{
                 left: (selB.minX - 5) * k,
                 top: (selB.minY - 5) * k,
@@ -630,7 +630,7 @@ function TextBoxView({
     <div
       ref={wrapRef}
       className={`absolute group ${
-        editing || selected ? "ring-1 ring-blue-400" : ""
+        editing || selected ? "ring-1 ring-brand-violet" : ""
       } ${interactive ? "" : "pointer-events-none"}`}
       style={{
         left: box.x * k,
@@ -679,7 +679,7 @@ function TextBoxView({
       )}
       {interactive && !editing && (
         <div
-          className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-blue-500 rounded-sm opacity-0 group-hover:opacity-100 cursor-se-resize"
+          className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-brand-violet rounded-sm opacity-0 group-hover:opacity-100 cursor-se-resize"
           onPointerDown={(e) => startDrag(e, "resize")}
           onPointerMove={onDrag}
           onPointerUp={endDrag}

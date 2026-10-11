@@ -14,7 +14,7 @@ const GROUP_CITATION = new RegExp(
 );
 
 const chipClass =
-  "inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-1.5 py-0 text-[11px] font-medium text-blue-700 hover:bg-blue-100 align-baseline mx-0.5";
+  "inline-flex items-center rounded-full bg-black px-2 py-0 text-[11px] font-bold text-white transition-colors hover:bg-brand-violet align-baseline mx-0.5";
 
 // Renders AI output: markdown + LaTeX, with page citations as chips.
 export function Markdown({

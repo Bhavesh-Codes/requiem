@@ -5,8 +5,11 @@ import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { cx, selectClass, textareaClass } from "@/components/ui/kit";
 import { Send, Trash2, FileText, UserPlus, BookPlus, ListChecks, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+
+const card = "rounded-3xl border-2 border-black bg-white";
 
 function timeAgo(at: number) {
   const s = Math.round((Date.now() - at) / 1000);
@@ -52,28 +55,36 @@ export function Discussion({
   }
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white flex flex-col h-[calc(100vh-200px)] min-h-[420px]">
-      <div className="px-4 py-2.5 border-b border-zinc-100">
-        <h3 className="text-sm font-semibold text-zinc-800">Discussion</h3>
-        <p className="text-xs text-zinc-500">Ask each other questions, share tips, plan study sessions.</p>
+    <section className={cx(card, "flex h-[calc(100vh-220px)] min-h-[420px] flex-col overflow-hidden")}>
+      <div className="border-b-2 border-black bg-brand-pale-blue px-5 py-3">
+        <h3 className="font-display text-2xl tracking-tight">Discussion</h3>
+        <p className="text-xs font-semibold text-black/60">Ask each other questions, share tips, plan study sessions.</p>
       </div>
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-3" data-testid="discussion">
+      <div ref={scrollRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-4" data-testid="discussion">
         {messages === undefined ? (
-          <p className="text-sm text-zinc-400">Loading…</p>
+          <p className="text-sm font-semibold text-black/50">Loading…</p>
         ) : messages.length === 0 ? (
-          <p className="text-sm text-zinc-500 m-auto text-center">No messages yet. Start the conversation.</p>
+          <p className="m-auto text-center text-sm font-semibold text-black/50">No messages yet. Start the conversation.</p>
         ) : (
           messages.map((m) => (
-            <div key={m._id} className={`group flex flex-col max-w-[85%] ${m.isMine ? "self-end items-end" : "self-start"}`}>
-              <div className="text-[11px] text-zinc-400 mb-0.5">
+            <div key={m._id} className={cx("group flex max-w-[85%] flex-col", m.isMine ? "items-end self-end" : "self-start")}>
+              <div className="mb-0.5 text-[11px] font-semibold text-black/45">
                 {m.isMine ? "You" : m.author} · {timeAgo(m.at)}
               </div>
-              <div className={`rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.isMine ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-900"}`}>
+              <div
+                className={cx(
+                  "whitespace-pre-wrap break-words rounded-2xl border-2 border-black px-3 py-2 text-sm font-medium",
+                  m.isMine ? "bg-black text-white" : "bg-brand-pale-yellow text-black",
+                )}
+              >
                 {m.body}
                 {m.item && (
                   <Link
                     href={`/groups/${groupId}/items/${m.item._id}`}
-                    className={`mt-1.5 flex items-center gap-1 rounded-lg px-2 py-1 text-xs ${m.isMine ? "bg-white/15 hover:bg-white/25" : "bg-white hover:bg-zinc-50 border border-zinc-200"}`}
+                    className={cx(
+                      "mt-1.5 flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold",
+                      m.isMine ? "bg-white/15 hover:bg-white/25" : "bg-white hover:bg-brand-pale-blue",
+                    )}
                   >
                     <FileText size={12} /> {m.item.title}
                   </Link>
@@ -82,7 +93,7 @@ export function Discussion({
               {m.canDelete && (
                 <button
                   onClick={() => void remove({ messageId: m._id })}
-                  className="opacity-0 group-hover:opacity-100 text-[11px] text-zinc-400 hover:text-red-600 mt-0.5 flex items-center gap-0.5"
+                  className="mt-0.5 flex items-center gap-0.5 text-[11px] font-semibold text-black/40 opacity-0 hover:text-red-600 group-hover:opacity-100"
                   aria-label="Delete message"
                 >
                   <Trash2 size={11} /> Delete
@@ -92,9 +103,14 @@ export function Discussion({
           ))
         )}
       </div>
-      <form onSubmit={onSend} className="border-t border-zinc-100 p-3 flex flex-col gap-2">
+      <form onSubmit={onSend} className="flex flex-col gap-2 border-t-2 border-black p-3">
         {items.length > 0 && (
-          <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="self-start rounded-md border border-zinc-200 px-1.5 py-0.5 text-xs text-zinc-600" aria-label="Refer to a library item">
+          <select
+            value={itemId}
+            onChange={(e) => setItemId(e.target.value)}
+            className={cx(selectClass, "h-8 w-auto self-start text-xs")}
+            aria-label="Refer to a library item"
+          >
             <option value="">Refer to a library item (optional)</option>
             {items.map((i) => <option key={i._id} value={i._id}>{i.title}</option>)}
           </select>
@@ -112,10 +128,14 @@ export function Discussion({
             rows={2}
             maxLength={2000}
             placeholder="Message the group… (Enter to send)"
-            className="flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
+            className={cx(textareaClass, "flex-1")}
           />
-          <button disabled={sending || !body.trim()} className="rounded-lg bg-zinc-900 p-2.5 text-white hover:bg-zinc-700 disabled:opacity-40" aria-label="Send">
-            <Send size={15} />
+          <button
+            disabled={sending || !body.trim()}
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-magenta text-white transition-[filter] hover:brightness-110 disabled:opacity-45"
+            aria-label="Send"
+          >
+            <Send size={16} />
           </button>
         </div>
       </form>
@@ -128,19 +148,19 @@ const ROLE_WORD: Record<string, string> = { admin: "an admin", curator: "a curat
 export function ActivityFeed({ groupId }: { groupId: Id<"groups"> }) {
   const activity = useQuery(api.groupFeed.listActivity, { groupId });
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white">
-      <h3 className="px-4 py-2.5 border-b border-zinc-100 text-sm font-semibold text-zinc-800">Recent activity</h3>
-      <ul className="px-4 py-2 flex flex-col gap-2.5 max-h-[calc(100vh-260px)] overflow-y-auto">
-        {activity === undefined && <li className="text-sm text-zinc-400">Loading…</li>}
-        {activity?.length === 0 && <li className="text-sm text-zinc-500">Nothing yet.</li>}
+    <section className={cx(card, "overflow-hidden")}>
+      <h3 className="border-b-2 border-black bg-brand-pale-yellow px-5 py-3 font-display text-2xl tracking-tight">Recent activity</h3>
+      <ul className="flex max-h-[calc(100vh-280px)] flex-col gap-3 overflow-y-auto px-5 py-4">
+        {activity === undefined && <li className="text-sm font-semibold text-black/50">Loading…</li>}
+        {activity?.length === 0 && <li className="text-sm font-semibold text-black/50">Nothing yet.</li>}
         {activity?.map((a) => {
           const Icon = { joined: UserPlus, published: BookPlus, quiz: ListChecks, role: ShieldCheck }[a.kind];
           return (
             <li key={a._id} className="flex items-start gap-2 text-sm">
-              <Icon size={14} className="mt-0.5 shrink-0 text-zinc-400" />
-              <div className="min-w-0">
-                <span className="text-zinc-800">
-                  <strong className="font-medium">{a.actor}</strong>{" "}
+              <Icon size={15} className="mt-0.5 shrink-0 text-black/45" />
+              <div className="min-w-0 font-medium">
+                <span>
+                  <strong className="font-semibold">{a.actor}</strong>{" "}
                   {a.kind === "joined" && "joined the group"}
                   {a.kind === "published" && (
                     <>added {a.itemId ? <Link href={`/groups/${groupId}/items/${a.itemId}`} className="underline">{a.detail}</Link> : a.detail}</>
@@ -150,7 +170,7 @@ export function ActivityFeed({ groupId }: { groupId: Id<"groups"> }) {
                   )}
                   {a.kind === "role" && <>made {a.target} {ROLE_WORD[a.detail] ?? a.detail}</>}
                 </span>
-                <div className="text-[11px] text-zinc-400">{timeAgo(a.at)}</div>
+                <div className="text-[11px] font-semibold text-black/45">{timeAgo(a.at)}</div>
               </div>
             </li>
           );

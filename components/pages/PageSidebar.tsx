@@ -23,6 +23,7 @@ import { Plus, Pencil, Trash2, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { renderPdfPageCached } from "@/lib/pdf/pdf";
 import { PromptDialog } from "@/components/PromptDialog";
+import { Button, ConfirmDialog, cx, selectClass } from "@/components/ui/kit";
 
 export interface PageSummary {
   _id: Id<"pages">;
@@ -86,14 +87,19 @@ function SortablePage({
       {...attributes}
       {...listeners}
       onClick={onSelect}
-      className={`group rounded-lg p-2 cursor-pointer select-none ${
-        active ? "bg-zinc-900/5 ring-2 ring-zinc-900" : "hover:bg-zinc-100"
-      }`}
+      className="group cursor-pointer select-none rounded-2xl p-1.5"
     >
-      <div className="relative aspect-[1/1.414] bg-white border border-zinc-200 rounded overflow-hidden flex items-center justify-center">
+      <div
+        className={cx(
+          "relative flex aspect-[1/1.414] items-center justify-center overflow-hidden rounded-lg border-2 bg-white transition-[border-color,box-shadow]",
+          active
+            ? "border-black shadow-[3px_4px_0_var(--color-brand-violet)]"
+            : "border-black/15 group-hover:border-black/60",
+        )}
+      >
         {page.background === "pdf" && (
           <span
-            className="absolute top-1 left-1 rounded bg-red-600/90 px-1 text-[9px] font-semibold text-white"
+            className="absolute left-1 top-1 z-10 rounded-full bg-black px-1.5 py-px text-[9px] font-bold text-white"
             title={page.sourceName ?? "PDF page"}
           >
             PDF
@@ -101,25 +107,35 @@ function SortablePage({
         )}
         {page.thumbnailUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={page.thumbnailUrl} alt="" className="w-full h-full object-contain" draggable={false} />
+          <img src={page.thumbnailUrl} alt="" className="h-full w-full object-contain" draggable={false} />
         ) : page.background === "pdf" && page.sourceUrl ? (
           <PdfThumb url={page.sourceUrl} index={page.sourcePageIndex ?? 0} />
         ) : (
-          <FileText size={18} className="text-zinc-300" />
+          <FileText size={18} className="text-black/20" />
         )}
       </div>
-      <div className="flex items-center gap-1 mt-1.5">
-        <span className="text-[10px] text-zinc-400 w-4">{index + 1}</span>
-        <span className="text-xs text-zinc-700 truncate flex-1">{page.title}</span>
-        <div className="hidden group-hover:flex gap-0.5">
+      <div className="mt-1.5 flex items-center gap-1.5 px-0.5">
+        <span
+          className={cx(
+            "grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold",
+            active ? "bg-black text-white" : "bg-black/10 text-black/60",
+          )}
+        >
+          {index + 1}
+        </span>
+        <span className={cx("flex-1 truncate text-xs", active ? "font-bold" : "font-semibold text-black/70")}>
+          {page.title}
+        </span>
+        <div className="hidden gap-0.5 group-hover:flex group-focus-within:flex">
           <button
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onRename();
             }}
-            className="p-0.5 text-zinc-400 hover:text-zinc-900"
+            className="rounded-full p-1 text-black/50 transition-colors hover:bg-black/10 hover:text-black"
             title="Rename page"
+            aria-label="Rename page"
           >
             <Pencil size={11} />
           </button>
@@ -129,8 +145,9 @@ function SortablePage({
               e.stopPropagation();
               onDelete();
             }}
-            className="p-0.5 text-zinc-400 hover:text-red-600"
+            className="rounded-full p-1 text-black/50 transition-colors hover:bg-red-600 hover:text-white"
             title="Delete page"
+            aria-label="Delete page"
           >
             <Trash2 size={11} />
           </button>
@@ -204,29 +221,27 @@ export function PageSidebar({
   }
 
   return (
-    <aside className="w-40 shrink-0 border-r border-zinc-200 bg-white flex flex-col">
-      <div className="p-2 flex gap-1 border-b border-zinc-200">
-        <button
+    <aside className="flex w-44 shrink-0 flex-col border-r-2 border-black bg-white">
+      <div className="flex gap-1.5 border-b-2 border-black/10 p-2.5">
+        <Button
+          variant="accent"
+          size="sm"
+          className="flex-1"
           onClick={() => void addPage(true)}
-          className="flex-1 flex items-center justify-center gap-1 rounded-md bg-zinc-900 text-white text-xs py-1.5 hover:bg-zinc-700"
           title="Add page after current"
         >
-          <Plus size={13} /> Page
-        </button>
-        <button
-          onClick={() => void addPage(false)}
-          className="rounded-md border border-zinc-200 text-xs px-2 hover:bg-zinc-50"
-          title="Add page at end"
-        >
+          <Plus size={14} /> Page
+        </Button>
+        <Button variant="soft" size="sm" onClick={() => void addPage(false)} title="Add page at end">
           End
-        </button>
+        </Button>
       </div>
-      <div className="px-2 pb-2 border-b border-zinc-200">
+      <div className="border-b-2 border-black/10 px-2.5 py-2">
         <select
           value={template}
           onChange={(e) => setTemplate(e.target.value as Template)}
           aria-label="Paper for new pages"
-          className="w-full rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-xs text-zinc-600"
+          className={selectClass}
         >
           <option value="none">Plain paper</option>
           <option value="ruled">Ruled paper</option>
@@ -235,18 +250,18 @@ export function PageSidebar({
         </select>
       </div>
       {sources && sources.length > 0 && (
-        <div className="px-2 py-1.5 border-b border-zinc-200 flex flex-col gap-1">
+        <div className="flex flex-col gap-2 border-b-2 border-black/10 px-2.5 py-2">
           {sources.map((s) => (
-            <div key={s._id} className="text-[10px] text-zinc-500" title={s.name}>
-              <div className="truncate font-medium text-zinc-700">{s.name}</div>
+            <div key={s._id} className="text-[10px] font-semibold text-black/60" title={s.name}>
+              <div className="truncate text-black">{s.name}</div>
               <div className={s.failed ? "text-red-600" : ""}>
                 {s.indexed >= s.pageCount
                   ? `Indexed ${s.pageCount}/${s.pageCount}`
                   : `Indexed ${s.indexed}/${s.pageCount}${s.failed ? ` · ${s.failed} failed` : ""}`}
               </div>
-              <div className="h-1 rounded bg-zinc-100 mt-0.5 overflow-hidden">
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/10">
                 <div
-                  className="h-full bg-emerald-500 transition-all"
+                  className="h-full rounded-full bg-brand-green transition-all"
                   style={{ width: `${(100 * s.indexed) / Math.max(1, s.pageCount)}%` }}
                 />
               </div>
@@ -254,7 +269,7 @@ export function PageSidebar({
           ))}
         </div>
       )}
-      <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
+      <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={pages.map((p) => p._id)} strategy={verticalListSortingStrategy}>
             {pages.map((p, i) => (
@@ -286,34 +301,20 @@ export function PageSidebar({
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-lg">
-            <h3 className="font-semibold text-zinc-900">Delete “{confirmDelete.title}”?</h3>
-            <p className="text-sm text-zinc-500 mt-1">This cannot be undone.</p>
-            <div className="flex justify-end gap-2 mt-5">
-              <button
-                onClick={() => setConfirmDelete(null)}
-                className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200 hover:bg-zinc-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={async () => {
-                  const id = confirmDelete._id;
-                  setConfirmDelete(null);
-                  if (id === currentPageId) {
-                    const other = pages.find((p) => p._id !== id);
-                    if (other) onSelect(other._id);
-                  }
-                  await removePage({ pageId: id });
-                }}
-                className="rounded-lg px-3 py-1.5 text-sm bg-red-600 text-white hover:bg-red-700"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={`Delete “${confirmDelete.title}”?`}
+          message="This cannot be undone."
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={async () => {
+            const id = confirmDelete._id;
+            setConfirmDelete(null);
+            if (id === currentPageId) {
+              const other = pages.find((p) => p._id !== id);
+              if (other) onSelect(other._id);
+            }
+            await removePage({ pageId: id });
+          }}
+        />
       )}
     </aside>
   );

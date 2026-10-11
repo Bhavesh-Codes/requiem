@@ -6,11 +6,14 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { Button, Chip, Dialog, buttonClass, cx, selectClass } from "@/components/ui/kit";
 import { ListChecks, Loader2, Plus, Trash2, Trophy, Users } from "lucide-react";
 import { toast } from "sonner";
 
 type QType = "mcq" | "truefalse" | "short";
 type Level = "easy" | "medium" | "hard";
+
+const labelClass = "flex flex-col gap-1.5 text-xs font-bold uppercase tracking-wide text-black/60";
 
 function errText(err: unknown) {
   if (err && typeof err === "object" && "data" in err && typeof err.data === "string") return err.data;
@@ -34,25 +37,27 @@ function CreateQuiz({
   const [difficulty, setDifficulty] = useState<Level>("medium");
   const [busy, setBusy] = useState(false);
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-lg flex flex-col gap-4">
-        <h3 className="font-semibold text-zinc-900">Create a group quiz</h3>
-        <p className="text-xs text-zinc-500 -mt-2">Everyone in the group can take it and compare scores on the leaderboard.</p>
-        <label className="text-xs text-zinc-600 flex flex-col gap-1">
+    <Dialog title="Create a group quiz" onClose={() => !busy && onClose()} width="max-w-md">
+      <div className="flex flex-col gap-4">
+        <p className="-mt-2 text-sm font-medium text-black/60">
+          Everyone in the group can take it and compare scores on the leaderboard.
+        </p>
+        <label className={labelClass}>
           From library item
-          <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+          <select value={itemId} onChange={(e) => setItemId(e.target.value)} className={selectClass}>
             {items.map((i) => <option key={i._id} value={i._id}>{i.title}</option>)}
           </select>
         </label>
-        <label className="text-xs text-zinc-600 flex flex-col gap-1">
+        <label className={labelClass}>
           {count} questions
-          <input type="range" min={5} max={20} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+          <input type="range" min={5} max={20} value={count} onChange={(e) => setCount(Number(e.target.value))} className="accent-black" />
         </label>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap gap-3 text-sm font-semibold">
           {([["mcq", "Multiple choice"], ["truefalse", "True / false"], ["short", "Short answer"]] as [QType, string][]).map(([t, label]) => (
             <label key={t} className="flex items-center gap-1.5">
               <input
                 type="checkbox"
+                className="accent-black"
                 checked={types.includes(t)}
                 onChange={(e) => setTypes((prev) => (e.target.checked ? [...prev, t] : prev.filter((x) => x !== t)))}
               />
@@ -60,16 +65,24 @@ function CreateQuiz({
             </label>
           ))}
         </div>
-        <div className="flex gap-1">
+        <div className="flex gap-1.5">
           {(["easy", "medium", "hard"] as Level[]).map((d) => (
-            <button key={d} onClick={() => setDifficulty(d)} className={`flex-1 rounded-lg border px-2 py-1.5 text-sm capitalize ${difficulty === d ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 hover:bg-zinc-50"}`}>
+            <button
+              key={d}
+              onClick={() => setDifficulty(d)}
+              className={cx(
+                "h-9 flex-1 rounded-full border-2 border-black text-sm font-semibold capitalize transition-colors",
+                difficulty === d ? "bg-black text-white" : "bg-white hover:bg-brand-pale-yellow",
+              )}
+            >
               {d}
             </button>
           ))}
         </div>
-        <div className="flex justify-end gap-2">
-          <button onClick={onClose} disabled={busy} className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200">Cancel</button>
-          <button
+        <div className="mt-2 flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button
+            variant="accent"
             disabled={busy || !itemId || types.length === 0}
             onClick={async () => {
               setBusy(true);
@@ -81,13 +94,12 @@ function CreateQuiz({
                 setBusy(false);
               }
             }}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white disabled:opacity-40"
           >
             {busy && <Loader2 size={14} className="animate-spin" />} {busy ? "Writing questions…" : "Create quiz"}
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -104,52 +116,57 @@ export function GroupQuizzes({
   const remove = useMutation(api.quizzes.deleteGroupQuiz);
   const [creating, setCreating] = useState(false);
   return (
-    <div className="flex flex-col gap-4 max-w-3xl">
-      <div className="flex items-center gap-3">
-        <p className="text-sm text-zinc-600 flex-1">
+    <div className="flex max-w-3xl flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="flex-1 text-sm font-semibold text-black/65">
           Quizzes written from the group library. Take them, then see how you rank.
         </p>
         {canCreate && (
-          <button
+          <Button
+            variant="accent"
+            size="sm"
             disabled={items.length === 0}
             title={items.length === 0 ? "Add something to the library first" : undefined}
             onClick={() => setCreating(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm text-white hover:bg-zinc-700 disabled:opacity-40"
           >
             <Plus size={14} /> New quiz
-          </button>
+          </Button>
         )}
       </div>
       {quizzes === undefined ? (
-        <p className="text-sm text-zinc-400">Loading…</p>
+        <p className="text-sm font-semibold text-black/50">Loading…</p>
       ) : quizzes.length === 0 ? (
-        <p className="text-sm text-zinc-500">
+        <div className="rounded-3xl border-2 border-dashed border-black/40 bg-white/40 p-8 text-center text-sm font-semibold text-black/60">
           No group quizzes yet.{canCreate ? "" : " Curators can create them."}
-        </p>
+        </div>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
           {quizzes.map((q) => (
-            <li key={q._id} data-testid="group-quiz" className="group rounded-xl border border-zinc-200 bg-white p-4 flex items-center gap-3">
-              <ListChecks size={18} className="text-zinc-400 shrink-0" />
+            <li key={q._id} data-testid="group-quiz" className="group flex flex-wrap items-center gap-3 rounded-3xl border-2 border-black bg-white p-4">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-pale-blue">
+                <ListChecks size={18} />
+              </span>
               <div className="min-w-0 flex-1">
-                <Link href={`/groups/${groupId}/quiz/${q._id}`} className="font-medium text-zinc-900 hover:underline truncate block">{q.title}</Link>
-                <div className="text-xs text-zinc-500 flex items-center gap-2 flex-wrap">
+                <Link href={`/groups/${groupId}/quiz/${q._id}`} className="block truncate font-display text-xl leading-tight tracking-tight hover:underline">
+                  {q.title}
+                </Link>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-black/60">
                   <span>{q.count} questions · <span className="capitalize">{q.difficulty}</span></span>
                   <span>· by {q.createdBy}</span>
                   <span className="flex items-center gap-0.5"><Users size={11} /> {q.takers} taken</span>
                 </div>
               </div>
               {q.myBest !== null ? (
-                <span className="flex items-center gap-1 text-sm text-zinc-700">
-                  <Trophy size={14} className="text-amber-500" /> {Math.round(q.myBest * 100)}% · #{q.myRank}
-                </span>
+                <Chip tone="yellow">
+                  <Trophy size={13} /> {Math.round(q.myBest * 100)}% · #{q.myRank}
+                </Chip>
               ) : (
-                <Link href={`/groups/${groupId}/quiz/${q._id}`} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50">Take quiz</Link>
+                <Link href={`/groups/${groupId}/quiz/${q._id}`} className={buttonClass("primary", "sm")}>Take quiz</Link>
               )}
               {q.canDelete && (
                 <button
                   onClick={() => confirm(`Delete "${q.title}" and everyone's scores?`) && void remove({ quizId: q._id }).then(() => toast.success("Quiz deleted"))}
-                  className="opacity-0 group-hover:opacity-100 text-zinc-300 hover:text-red-600"
+                  className="grid size-8 place-items-center rounded-full text-black/35 opacity-0 transition-colors hover:bg-red-600 hover:text-white group-hover:opacity-100"
                   aria-label="Delete quiz"
                 >
                   <Trash2 size={14} />

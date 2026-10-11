@@ -1,7 +1,5 @@
+import { Loading } from "@/components/ui/kit";
+
 export function PageLoading({ label = "Loading…" }: { label?: string }) {
-  return (
-    <div className="min-h-screen flex items-center justify-center text-zinc-400">
-      {label}
-    </div>
-  );
+  return <Loading label={label} />;
 }

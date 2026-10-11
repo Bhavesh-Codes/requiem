@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Button, Dialog, inputClass } from "@/components/ui/kit";
 
 export function PromptDialog({
   title,
@@ -23,42 +24,29 @@ export function PromptDialog({
   }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-      onPointerDown={(e) => e.target === e.currentTarget && onCancel()}
-    >
+    <Dialog title={title} onClose={onCancel}>
       <form
-        className="bg-white rounded-xl p-6 max-w-sm w-full shadow-lg"
         onSubmit={(e) => {
           e.preventDefault();
           onConfirm(inputRef.current?.value ?? "");
         }}
       >
-        <h3 className="font-semibold text-zinc-900 mb-3">{title}</h3>
         <input
           ref={inputRef}
           autoFocus
           defaultValue={initialValue}
           placeholder={placeholder}
-          onKeyDown={(e) => e.key === "Escape" && onCancel()}
-          className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
+          className={inputClass}
         />
-        <div className="flex justify-end gap-2 mt-5">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200 hover:bg-zinc-50"
-          >
+        <div className="mt-6 flex justify-end gap-2">
+          <Button variant="outline" onClick={onCancel}>
             Cancel
-          </button>
-          <button
-            type="submit"
-            className="rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white hover:bg-zinc-700"
-          >
+          </Button>
+          <Button type="submit" variant="accent">
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }
