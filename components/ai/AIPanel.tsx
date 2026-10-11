@@ -6,7 +6,7 @@ import { useUIMessages, useSmoothText, type UIMessage } from "@convex-dev/agent/
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Markdown } from "./Markdown";
-import { Send, X, Trash2, Sparkles, Loader2, Lightbulb, FileText, ListChecks } from "lucide-react";
+import { Send, X, Trash2, Sparkles, Loader2, Lightbulb, FileText, ListChecks, Maximize2, Minimize2 } from "lucide-react";
 import { cx, textareaClass } from "@/components/ui/kit";
 import { LogoMark } from "@/components/landing/art";
 import { SummaryDialog } from "./SummaryDialog";
@@ -69,7 +69,37 @@ export function AIPanel({
   // "explain": the next question is answered as a simpler explanation
   const [explainMode, setExplainMode] = useState(false);
   const [dialog, setDialog] = useState<"summary" | "quiz" | null>(null);
+  const [width, setWidth] = useState(380);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragStartRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const isExpanded = width > 460;
+
+  const onMouseDownResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    dragStartRef.current = { startX: e.clientX, startWidth: width };
+    setIsDragging(true);
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      if (!dragStartRef.current) return;
+      const deltaX = dragStartRef.current.startX - moveEvent.clientX;
+      const newWidth = Math.min(
+        Math.max(340, dragStartRef.current.startWidth + deltaX),
+        Math.min(900, window.innerWidth - 200)
+      );
+      setWidth(newWidth);
+    };
+
+    const onMouseUp = () => {
+      setIsDragging(false);
+      dragStartRef.current = null;
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
 
   const { results: messages } = useUIMessages(
     api.chat.listMessages,
@@ -122,7 +152,22 @@ export function AIPanel({
   }
 
   return (
-    <aside className="flex min-h-0 w-[380px] shrink-0 flex-col border-l-2 border-black bg-white">
+    <aside
+      style={{ width: `${width}px` }}
+      className={cx(
+        "relative flex min-h-0 shrink-0 flex-col border-l-2 border-black bg-white transition-[width]",
+        isDragging ? "transition-none select-none" : "duration-200 ease-out"
+      )}
+    >
+      {/* Draggable resize handle on left border */}
+      <div
+        onMouseDown={onMouseDownResize}
+        className="group absolute -left-1.5 top-0 bottom-0 z-20 w-3 cursor-ew-resize flex items-center justify-center hover:bg-brand-violet/20"
+        title="Drag to resize chat window"
+      >
+        <div className="h-8 w-1 rounded-full bg-black/20 group-hover:bg-brand-violet transition-colors" />
+      </div>
+
       <div className="flex h-12 shrink-0 items-center gap-2 border-b-2 border-black bg-brand-pale-yellow px-3">
         <span className="grid size-7 place-items-center rounded-full bg-black text-white">
           <Sparkles size={14} />
@@ -138,6 +183,14 @@ export function AIPanel({
             <Trash2 size={14} />
           </button>
         )}
+        <button
+          onClick={() => setWidth((w) => (w > 460 ? 380 : 640))}
+          className="grid size-8 place-items-center rounded-full text-black/60 transition-colors hover:bg-white hover:text-black"
+          title={isExpanded ? "Collapse panel" : "Expand panel"}
+          aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
+        >
+          {isExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        </button>
         <button
           onClick={onClose}
           className="grid size-8 place-items-center rounded-full text-black/60 transition-colors hover:bg-white hover:text-black"

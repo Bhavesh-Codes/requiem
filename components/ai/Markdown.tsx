@@ -2,6 +2,7 @@
 
 import ReactMarkdown from "react-markdown";
 import remarkMath from "remark-math";
+import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 
 // Models vary the space (gpt-oss emits U+202F) and sometimes the brackets.
@@ -44,9 +45,41 @@ export function Markdown({
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkMath]}
+        remarkPlugins={[remarkMath, remarkGfm]}
         rehypePlugins={[rehypeKatex]}
         components={{
+          table: ({ children }) => (
+            <div className="my-3 w-full overflow-x-auto rounded-lg border-2 border-black bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+              <table className="w-full min-w-full border-collapse text-left text-xs">
+                {children}
+              </table>
+            </div>
+          ),
+          thead: ({ children }) => (
+            <thead className="border-b-2 border-black bg-brand-pale-yellow text-black">
+              {children}
+            </thead>
+          ),
+          tbody: ({ children }) => (
+            <tbody className="divide-y divide-black/10 text-neutral-800">
+              {children}
+            </tbody>
+          ),
+          tr: ({ children }) => (
+            <tr className="transition-colors hover:bg-neutral-50/80">
+              {children}
+            </tr>
+          ),
+          th: ({ children }) => (
+            <th className="border-r border-black/20 px-3 py-2 font-bold uppercase tracking-wider text-black last:border-r-0">
+              {children}
+            </th>
+          ),
+          td: ({ children }) => (
+            <td className="border-r border-black/10 px-3 py-2 align-top text-black/90 last:border-r-0">
+              {children}
+            </td>
+          ),
           a: ({ href, children }) => {
             const page = href?.match(/^#cite-(\d+)$/);
             if (page && onCitation) {

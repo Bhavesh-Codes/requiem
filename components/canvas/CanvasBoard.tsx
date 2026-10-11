@@ -668,7 +668,7 @@ function TextBoxView({
         />
       ) : (
         <div
-          className="w-full h-full whitespace-pre-wrap break-words overflow-hidden"
+          className="w-full h-full whitespace-pre-wrap break-words overflow-visible"
           style={textStyle}
           onPointerDown={(e) => interactive && startDrag(e, "move")}
           onPointerMove={onDrag}
