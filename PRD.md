@@ -527,16 +527,16 @@ Plan: `docs/migration-plan-pdf-groups.md`. Pages are a background layer (blank, 
 
 ### Phase 3 — Core AI features
 
-- [ ] Concept explanation action
-- [ ] Summary for a page and for the project, saved to `revisionSheets`, with "insert as new page"
-- [x] Quiz builder UI: scope, count, types, difficulty
-- [ ] Quiz generation with `generateObject` + zod; topic tag and source page per question
-- [ ] Quiz player: MCQ and true/false auto-graded, short answers graded by AI with feedback
-- [ ] Save attempts and update `topicStats`
-- [ ] Refine actions (simplify, grammar, structure, improve, exam-ready) creating `suggestions`
-- [ ] Suggestion card: original vs proposed, Accept / Reject / Edit then accept; handwriting accepted as a new text block; undoable
+- [x] Concept explanation: "Explain" mode in the AI panel, same grounded pipeline (retrieval, "not in your notes", citations)
+- [x] Summary for a page and for the project (batched + merged for big notebooks), saved to `revisionSheets`, with "insert as new page"
+- [x] Quiz builder UI: scope, count (5–20), types, difficulty; recent quizzes with scores
+- [x] Quiz generation with structured output + zod; topic tag and source page per question; answers hidden until submitted
+- [x] Quiz player: MCQ and true/false auto-graded, short answers graded by AI (one batched call) with feedback; "From Page N" links
+- [x] Save attempts (score, per-topic) and update `topicStats` (level moves up above 80%, down below 50%, after 3+ answers)
+- [x] Refine actions (simplify, grammar, structure, improve, exam-ready) on a selected text box or handwriting, creating `suggestions`
+- [x] Suggestion card: original vs proposed, Accept / Reject / Edit then accept; handwriting accepted as a new typed block in free space; undoable (Ctrl+Z or toast)
 
-**Exit:** every PS requirement in the acceptance checklist except the brownie points passes.
+Works on PDF pages too (notes come from the same extractions; handwriting selections on PDF pages OCR the pen ink).
 
 ### Phase 4 — Brownie-point features
 

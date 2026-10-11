@@ -1,7 +1,9 @@
 import { query, mutation, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
-import { A4, emptyPage } from "./lib/pageData";
+import { A4, emptyPage, pageHashes, pageHeightUnits } from "./lib/pageData";
+import { estimateTextHeight, markdownToPlain, paginateText } from "./lib/notes";
+import { generateNKeysBetween } from "fractional-indexing";
 import { requireUser, requireProject, requirePage } from "./helpers";
 import { getExtraction } from "./indexing";
 import { deletePageFromIndex } from "./rag";
@@ -229,5 +231,67 @@ export const save = mutation({
         ? { thumbnailId: args.thumbnailId }
         : {}),
     });
+  },
+});
+
+// Inserts text (e.g. an AI summary) as new page(s) of typed text after
+// `afterPageId`, splitting across pages when it doesn't fit on one.
+export const createFromText = mutation({
+  args: {
+    projectId: v.id("projects"),
+    afterPageId: v.optional(v.id("pages")),
+    title: v.string(),
+    markdown: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { project } = await requireProject(ctx, args.projectId);
+    const pages = await ctx.db
+      .query("pages")
+      .withIndex("by_project_order", (q) => q.eq("projectId", args.projectId))
+      .take(1000);
+    const at = args.afterPageId ? pages.findIndex((p) => p._id === args.afterPageId) : -1;
+    const before = at >= 0 ? pages[at].order : (pages[pages.length - 1]?.order ?? null);
+    const after = at >= 0 ? (pages[at + 1]?.order ?? null) : null;
+
+    const fontSize = 20;
+    const box = { x: 60, y: 70, w: 880 };
+    const maxHeight = pageHeightUnits(A4.width, A4.height) - 140;
+    const chunks = paginateText(markdownToPlain(args.markdown), box.w, fontSize, maxHeight);
+    const orders = generateNKeysBetween(before, after, chunks.length);
+    const ids: Id<"pages">[] = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const data = {
+        v: 2 as const,
+        strokes: [],
+        texts: [
+          {
+            id: `t_ai_${Date.now().toString(36)}_${i}`,
+            ...box,
+            h: estimateTextHeight(chunks[i], box.w, fontSize),
+            content: chunks[i],
+            fontSize,
+            color: "#1d1d1f",
+          },
+        ],
+      };
+      ids.push(
+        await ctx.db.insert("pages", {
+          projectId: args.projectId,
+          title: chunks.length > 1 ? `${args.title} (${i + 1}/${chunks.length})` : args.title,
+          order: orders[i],
+          data,
+          background: "blank",
+          width: A4.width,
+          height: A4.height,
+          ...pageHashes(data, "blank"),
+          updatedAt: Date.now(),
+        }),
+      );
+    }
+    await ctx.db.patch("projects", project._id, {
+      pageCount: project.pageCount + chunks.length,
+      updatedAt: Date.now(),
+    });
+    return ids;
   },
 });

@@ -21,7 +21,6 @@ export const fontBody = Figtree({
 
 export const fontHand = Caveat({
   subsets: ["latin"],
-  weight: ["600", "700"],
   variable: "--font-rq-hand",
   display: "swap",
 });

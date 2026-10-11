@@ -6,9 +6,11 @@ import { useUIMessages, useSmoothText, type UIMessage } from "@convex-dev/agent/
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Markdown } from "./Markdown";
-import { Send, X, Trash2, Sparkles, Loader2 } from "lucide-react";
+import { Send, X, Trash2, Sparkles, Loader2, Lightbulb, FileText, ListChecks } from "lucide-react";
 import { cx, textareaClass } from "@/components/ui/kit";
 import { LogoMark } from "@/components/landing/art";
+import { SummaryDialog } from "./SummaryDialog";
+import { QuizBuilder } from "@/components/quiz/QuizBuilder";
 import { toast } from "sonner";
 
 type Scope = "page" | "project";
@@ -64,6 +66,9 @@ export function AIPanel({
   const [scope, setScope] = useState<Scope>("project");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  // "explain": the next question is answered as a simpler explanation
+  const [explainMode, setExplainMode] = useState(false);
+  const [dialog, setDialog] = useState<"summary" | "quiz" | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { results: messages } = useUIMessages(
@@ -92,7 +97,9 @@ export function AIPanel({
         prompt,
         scope,
         pageId: scope === "page" && currentPageId ? currentPageId : undefined,
+        mode: explainMode ? "explain" : "ask",
       });
+      setExplainMode(false);
     } catch (err) {
       console.error(err);
       toast.error("Couldn't send your question");
@@ -171,6 +178,36 @@ export function AIPanel({
       </div>
 
       <form onSubmit={onSend} className="flex shrink-0 flex-col gap-2.5 border-t-2 border-black/10 p-3">
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setExplainMode((m) => !m)}
+            aria-pressed={explainMode}
+            className={cx(
+              "flex flex-1 items-center justify-center gap-1 rounded-full border-2 border-black px-2 py-1 text-xs font-bold transition-colors",
+              explainMode ? "bg-brand-pale-yellow text-black" : "bg-white text-black hover:bg-brand-pale-yellow",
+            )}
+            title="Explain a concept in simpler words, from your notes"
+          >
+            <Lightbulb size={13} /> Explain
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog("summary")}
+            className="flex flex-1 items-center justify-center gap-1 rounded-full border-2 border-black bg-white px-2 py-1 text-xs font-bold text-black transition-colors hover:bg-brand-pale-yellow"
+            title={scope === "page" ? "Summarise this page" : "Summarise the whole notebook"}
+          >
+            <FileText size={13} /> Summarize
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog("quiz")}
+            className="flex flex-1 items-center justify-center gap-1 rounded-full border-2 border-black bg-white px-2 py-1 text-xs font-bold text-black transition-colors hover:bg-brand-pale-yellow"
+            title="Create a quiz from your notes"
+          >
+            <ListChecks size={13} /> Quiz
+          </button>
+        </div>
         <div
           className="grid grid-cols-2 gap-1 rounded-full bg-brand-soft-blue p-1 text-xs"
           role="radiogroup"
@@ -208,7 +245,13 @@ export function AIPanel({
               }
             }}
             rows={2}
-            placeholder={scope === "page" ? "Ask about this page…" : "Ask about your notes…"}
+            placeholder={
+              explainMode
+                ? "Which concept should I explain?"
+                : scope === "page"
+                  ? "Ask about this page…"
+                  : "Ask about your notes…"
+            }
             className={textareaClass}
           />
           <button
@@ -221,6 +264,25 @@ export function AIPanel({
           </button>
         </div>
       </form>
+      {dialog === "summary" && (
+        <SummaryDialog
+          projectId={projectId}
+          scope={scope === "page" && currentPageId ? "page" : "project"}
+          pageId={currentPageId}
+          onCitation={onCitation}
+          citationLabel={citationLabel}
+          onInserted={onJumpToPage}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "quiz" && (
+        <QuizBuilder
+          projectId={projectId}
+          pageId={currentPageId}
+          initialScope={scope}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </aside>
   );
 }

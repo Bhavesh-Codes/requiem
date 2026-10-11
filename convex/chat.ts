@@ -24,7 +24,7 @@ import {
   geminiEmbedding,
   embeddingOptions,
 } from "./ai/models";
-import { groundedInstructions, NOT_IN_NOTES } from "./ai/prompts";
+import { groundedInstructions, NOT_IN_NOTES, EXPLAIN_GUIDE } from "./ai/prompts";
 import { rag, SCORE_LOW, SCORE_HIGH, TOP_K } from "./rag";
 
 const tutor = new Agent(components.agent, {
@@ -33,6 +33,8 @@ const tutor = new Agent(components.agent, {
 });
 
 const scopeValidator = v.union(v.literal("page"), v.literal("project"));
+// "explain": the same grounded pipeline, answered as a simpler explanation
+const modeValidator = v.optional(v.union(v.literal("ask"), v.literal("explain")));
 
 export const getThread = query({
   args: { projectId: v.id("projects") },
@@ -64,6 +66,7 @@ export const send = mutation({
     prompt: v.string(),
     scope: scopeValidator,
     pageId: v.optional(v.id("pages")),
+    mode: modeValidator,
   },
   handler: async (ctx, args) => {
     const { userId, project } = await requireProject(ctx, args.projectId);
@@ -84,7 +87,7 @@ export const send = mutation({
     const { messageId } = await saveMessage(ctx, components.agent, {
       threadId,
       userId,
-      prompt,
+      prompt: args.mode === "explain" ? `Explain: ${prompt}` : prompt,
     });
     await ctx.scheduler.runAfter(0, internal.chat.answer, {
       threadId,
@@ -93,6 +96,7 @@ export const send = mutation({
       projectId: project._id,
       scope: args.scope,
       pageId: args.pageId,
+      mode: args.mode,
     });
     return threadId;
   },
@@ -141,6 +145,7 @@ export const answer = internalAction({
     projectId: v.id("projects"),
     scope: scopeValidator,
     pageId: v.optional(v.id("pages")),
+    mode: modeValidator,
   },
   handler: async (ctx, args) => {
     const pages = await ctx.runQuery(internal.chat.getProjectContext, {
@@ -220,7 +225,11 @@ export const answer = internalAction({
             promptMessageId: args.promptMessageId,
             // explicit, so the question is sent even with no history context
             prompt: args.prompt,
-            instructions: groundedInstructions(notes, borderline),
+            instructions: groundedInstructions(
+              notes,
+              borderline,
+              args.mode === "explain" ? EXPLAIN_GUIDE : undefined,
+            ),
             model,
             providerOptions,
           },
