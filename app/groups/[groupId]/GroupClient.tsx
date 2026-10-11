@@ -2,7 +2,7 @@
 
 import { use, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { api } from "@/convex/_generated/api";
@@ -478,10 +478,13 @@ function Settings({ group }: { group: { _id: Id<"groups">; name: string; descrip
 function Group({ groupId }: { groupId: Id<"groups"> }) {
   const group = useQuery(api.groups.get, { groupId });
   const lib = useQuery(api.groupItems.listLibrary, group ? { groupId } : "skip");
-  const [tab, setTab] = useState<Tab>("library");
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get("tab") as Tab | null;
+  const [tab, setTab] = useState<Tab>(initialTab === "call" ? "call" : "library");
   // the call stays mounted once opened, so switching tabs doesn't drop it
-  const [callOpened, setCallOpened] = useState(false);
+  const [callOpened, setCallOpened] = useState(initialTab === "call");
   const [inCall, setInCall] = useState(false);
+
   if (group === undefined) return <Loading label="Loading group…" />;
   const role = group.myRole;
   const items = lib?.items ?? [];
@@ -489,7 +492,7 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
   const tabs: [Tab, string][] = [
     ["library", "Library"],
     ["discussion", "Discussion"],
-    ["call", inCall ? "Call · live" : "Call"],
+    ["call", inCall ? "Call · live" : "Video Call"],
     ["quizzes", "Quizzes"],
     ["members", "Members"],
     ...(can(role, "moderate") ? ([["review", `Review${count(group.reviewCount)}`]] as [Tab, string][]) : []),
@@ -515,8 +518,22 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
               {role === "owner" ? "the owner" : role === "admin" ? "an admin" : `a ${role}`}
             </p>
           </div>
-          <div className="hidden sm:block">
-            <AppLogo compact />
+          <div className="flex items-center gap-2">
+            <Button
+              variant={tab === "call" ? "accent" : "outline"}
+              size="sm"
+              onClick={() => {
+                setTab("call");
+                setCallOpened(true);
+              }}
+              className="flex shrink-0 items-center gap-1.5 font-bold"
+            >
+              <Video size={14} className={cx(inCall && "animate-pulse text-brand-magenta")} />
+              <span>{inCall ? "Live Call" : "Video Call"}</span>
+            </Button>
+            <div className="hidden sm:block">
+              <AppLogo compact />
+            </div>
           </div>
         </div>
         <nav className="mx-auto flex max-w-6xl gap-1.5 overflow-x-auto px-4 pb-3 sm:px-6" role="tablist">
@@ -548,9 +565,29 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
           </div>
         )}
         {tab === "discussion" && (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_320px]">
-            <Discussion groupId={groupId} items={items} />
-            <ActivityFeed groupId={groupId} />
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between rounded-2xl border-2 border-black bg-brand-pale-yellow px-4 py-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <Video size={18} className="text-brand-magenta" />
+                <span className="text-sm font-bold text-black">
+                  Group Study Call — Jump on video, share screen and talk live.
+                </span>
+              </div>
+              <Button
+                variant="accent"
+                size="sm"
+                onClick={() => {
+                  setTab("call");
+                  setCallOpened(true);
+                }}
+              >
+                Join Video Call
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_320px]">
+              <Discussion groupId={groupId} items={items} />
+              <ActivityFeed groupId={groupId} />
+            </div>
           </div>
         )}
         {callOpened && (

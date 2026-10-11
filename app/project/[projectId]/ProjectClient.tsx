@@ -20,6 +20,7 @@ import {
   CircleAlert,
   Sparkles,
   Share2,
+  Video,
 } from "lucide-react";
 import { AppLogo, Button, buttonClass, cx, Loading } from "@/components/ui/kit";
 import { ShareToGroupDialog } from "@/components/groups/ShareToGroupDialog";
@@ -159,6 +160,13 @@ function ProjectEditor({
         <Button variant="soft" onClick={() => setSharing(true)}>
           <Share2 size={15} /> <span className="hidden lg:inline">Share</span>
         </Button>
+        <Link
+          href="/groups"
+          className={cx(buttonClass("soft", "md"), "hidden sm:inline-flex items-center gap-1.5")}
+          title="Group Video Calls"
+        >
+          <Video size={15} className="text-brand-magenta" /> <span className="hidden xl:inline">Group Call</span>
+        </Link>
         <ImportPdfButton
           projectId={projectId}
           afterOrder={pages.find((p) => p._id === currentPageId)?.order ?? pages[pages.length - 1]?.order ?? null}

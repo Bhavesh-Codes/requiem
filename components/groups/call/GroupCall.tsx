@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAction } from "convex/react";
 import { LiveKitRoom, RoomAudioRenderer, useChat } from "@livekit/components-react";
+import "@livekit/components-styles";
 import { toast } from "sonner";
 import { Mic, MicOff, Video, VideoOff, ShieldCheck, Loader2, Radio } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -122,8 +123,25 @@ export function GroupCall({
 
   if (!LIVEKIT_URL) {
     return (
-      <div className="rounded-3xl border-2 border-dashed border-black/40 bg-white/40 p-8 text-center text-sm font-semibold text-black/60">
-        Video calls aren&apos;t configured. Set <code>NEXT_PUBLIC_LIVEKIT_URL</code> and restart the app.
+      <div className="mx-auto max-w-xl rounded-3xl border-2 border-black bg-white p-6 shadow-pop sm:p-8">
+        <div className="flex items-center gap-2">
+          <Radio size={18} />
+          <Chip tone="pink">Live Study Call</Chip>
+        </div>
+        <h2 className="mt-3 font-display text-3xl leading-tight tracking-tight">Call {groupName}</h2>
+        <p className="mt-2 text-sm font-medium text-black/65">
+          Talk, share your camera or screen and chat live with members of {groupName}.
+        </p>
+        <div className="mt-5 rounded-2xl border-2 border-dashed border-black/30 bg-brand-pale-yellow p-4 text-xs font-semibold text-black/80">
+          To connect live audio &amp; video, set <code>NEXT_PUBLIC_LIVEKIT_URL</code> in environment variables.
+        </div>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <DeviceChoice on={mic} onClick={() => setMic((m) => !m)} onIcon={<Mic size={16} />} offIcon={<MicOff size={16} />} label={mic ? "Mic on" : "Mic off"} />
+          <DeviceChoice on={cam} onClick={() => setCam((c) => !c)} onIcon={<Video size={16} />} offIcon={<VideoOff size={16} />} label={cam ? "Camera on" : "Camera off"} />
+        </div>
+        <Button variant="accent" size="lg" className="mt-6 w-full" disabled>
+          Configure LiveKit to start
+        </Button>
       </div>
     );
   }

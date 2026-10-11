@@ -10,7 +10,7 @@ import { AuthGate } from "@/components/AuthGate";
 import { PromptDialog } from "@/components/PromptDialog";
 import { AppLogo, Button, ConfirmDialog, Chip, buttonClass, cx } from "@/components/ui/kit";
 import { toast } from "sonner";
-import { Plus, Search, Trash2, Pencil, LogOut, FileText, Users, BookOpen } from "lucide-react";
+import { Plus, Search, Trash2, Pencil, LogOut, FileText, BookOpen, Video } from "lucide-react";
 import Link from "next/link";
 
 // Card tints, picked from the project id so a card keeps its colour when renamed.
@@ -70,8 +70,8 @@ function Dashboard() {
             />
           </div>
           <div className="ml-auto flex items-center gap-2 sm:ml-0">
-            <Link href="/groups" className={buttonClass("soft", "md")}>
-              <Users size={15} /> <span className="hidden sm:inline">Groups</span>
+            <Link href="/groups" className={buttonClass("soft", "md")} title="Study Groups & Video Calls">
+              <Video size={15} className="text-brand-magenta" /> <span className="hidden sm:inline">Groups &amp; Calls</span>
             </Link>
             <Button variant="accent" onClick={() => setCreating(true)}>
               <Plus size={16} /> <span className="hidden sm:inline">New project</span>

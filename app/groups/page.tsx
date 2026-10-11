@@ -17,7 +17,7 @@ import {
   selectClass,
   textareaClass,
 } from "@/components/ui/kit";
-import { ArrowLeft, Plus, Users, Search, KeyRound, Globe, Lock } from "lucide-react";
+import { ArrowLeft, Plus, Users, Search, KeyRound, Globe, Lock, Video } from "lucide-react";
 import { toast } from "sonner";
 
 // Card tints, picked from the group id so a card keeps its colour when renamed.
@@ -161,9 +161,14 @@ function Groups() {
                   <p className="mt-1.5 line-clamp-2 text-[13px] font-medium text-black/70">
                     {g.description || "No description"}
                   </p>
-                  <p className="mt-3 flex items-center gap-1 text-xs font-bold text-black/65">
-                    <Users size={13} /> {g.memberCount}
-                  </p>
+                  <div className="mt-3 flex items-center justify-between text-xs font-bold text-black/65">
+                    <span className="flex items-center gap-1">
+                      <Users size={13} /> {g.memberCount}
+                    </span>
+                    <span className="flex items-center gap-1 rounded-full bg-white/70 px-2 py-0.5 text-black">
+                      <Video size={12} className="text-brand-magenta" /> Video Call
+                    </span>
+                  </div>
                 </button>
               ))}
             </div>
