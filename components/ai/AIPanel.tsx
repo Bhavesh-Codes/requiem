@@ -7,6 +7,8 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Markdown } from "./Markdown";
 import { Send, X, Trash2, Sparkles, Loader2 } from "lucide-react";
+import { cx, textareaClass } from "@/components/ui/kit";
+import { LogoMark } from "@/components/landing/art";
 import { toast } from "sonner";
 
 type Scope = "page" | "project";
@@ -27,7 +29,7 @@ function AssistantMessage({
     return <Thinking />;
   }
   return (
-    <div className="text-sm text-zinc-800">
+    <div className="text-sm font-medium leading-relaxed text-black">
       <Markdown onCitation={onCitation} citationLabel={citationLabel}>
         {text}
       </Markdown>
@@ -37,7 +39,7 @@ function AssistantMessage({
 
 function Thinking() {
   return (
-    <div className="flex items-center gap-2 text-sm text-zinc-400">
+    <div className="flex w-fit items-center gap-2 rounded-full bg-brand-pale-blue px-3 py-1.5 text-[13px] font-semibold text-black">
       <Loader2 size={14} className="animate-spin" /> Reading your notes…
     </div>
   );
@@ -113,14 +115,16 @@ export function AIPanel({
   }
 
   return (
-    <aside className="w-[380px] shrink-0 border-l border-zinc-200 bg-white flex flex-col min-h-0">
-      <div className="h-11 shrink-0 px-3 flex items-center gap-2 border-b border-zinc-200">
-        <Sparkles size={15} className="text-zinc-500" />
-        <span className="text-sm font-medium text-zinc-900 flex-1">Study assistant</span>
+    <aside className="flex min-h-0 w-[380px] shrink-0 flex-col border-l-2 border-black bg-white">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b-2 border-black bg-brand-pale-yellow px-3">
+        <span className="grid size-7 place-items-center rounded-full bg-black text-white">
+          <Sparkles size={14} />
+        </span>
+        <span className="flex-1 font-display text-lg tracking-tight">Study assistant</span>
         {threadId && (
           <button
             onClick={() => void clearHistory({ projectId })}
-            className="p-1.5 rounded text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+            className="grid size-8 place-items-center rounded-full text-black/60 transition-colors hover:bg-white hover:text-black"
             title="Clear chat history"
             aria-label="Clear chat history"
           >
@@ -129,7 +133,7 @@ export function AIPanel({
         )}
         <button
           onClick={onClose}
-          className="p-1.5 rounded text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+          className="grid size-8 place-items-center rounded-full text-black/60 transition-colors hover:bg-white hover:text-black"
           title="Close"
           aria-label="Close assistant"
         >
@@ -137,15 +141,21 @@ export function AIPanel({
         </button>
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-4">
+      <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         {(!messages || messages.length === 0) && !sending && (
-          <div className="text-sm text-zinc-500 text-center mt-8 px-4">
-            Ask anything about your notes. Answers come only from what you wrote, with the page they came from.
+          <div className="mx-auto mt-10 flex max-w-[16rem] flex-col items-center gap-3 text-center">
+            <LogoMark className="size-12 text-black/80" />
+            <p className="text-sm font-semibold text-black/60">
+              Ask anything about your notes. Answers come only from what you wrote, with the page they came from.
+            </p>
           </div>
         )}
         {messages?.map((m) =>
           m.role === "user" ? (
-            <div key={m.key} className="self-end max-w-[85%] rounded-2xl rounded-br-md bg-zinc-900 text-white text-sm px-3 py-2 whitespace-pre-wrap">
+            <div
+              key={m.key}
+              className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand-pink px-3.5 py-2 text-sm font-semibold text-black"
+            >
               {m.text}
             </div>
           ) : (
@@ -160,8 +170,12 @@ export function AIPanel({
         {awaitingReply && <Thinking />}
       </div>
 
-      <form onSubmit={onSend} className="shrink-0 border-t border-zinc-200 p-3 flex flex-col gap-2">
-        <div className="flex rounded-lg bg-zinc-100 p-0.5 text-xs" role="radiogroup" aria-label="Answer from">
+      <form onSubmit={onSend} className="flex shrink-0 flex-col gap-2.5 border-t-2 border-black/10 p-3">
+        <div
+          className="grid grid-cols-2 gap-1 rounded-full bg-brand-soft-blue p-1 text-xs"
+          role="radiogroup"
+          aria-label="Answer from"
+        >
           {(
             [
               ["page", "This page"],
@@ -174,9 +188,10 @@ export function AIPanel({
               role="radio"
               aria-checked={scope === value}
               onClick={() => setScope(value)}
-              className={`flex-1 rounded-md py-1 ${
-                scope === value ? "bg-white shadow-sm font-medium text-zinc-900" : "text-zinc-500"
-              }`}
+              className={cx(
+                "rounded-full py-1.5 font-bold transition-colors",
+                scope === value ? "bg-black text-white" : "text-black/70 hover:bg-white",
+              )}
             >
               {label}
             </button>
@@ -194,15 +209,15 @@ export function AIPanel({
             }}
             rows={2}
             placeholder={scope === "page" ? "Ask about this page…" : "Ask about your notes…"}
-            className="flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
+            className={textareaClass}
           />
           <button
             type="submit"
             disabled={!input.trim() || awaitingReply}
-            className="rounded-lg bg-zinc-900 p-2.5 text-white hover:bg-zinc-700 disabled:opacity-40"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-magenta text-white transition-[filter,transform] hover:brightness-110 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
             aria-label="Send"
           >
-            <Send size={15} />
+            <Send size={16} />
           </button>
         </div>
       </form>

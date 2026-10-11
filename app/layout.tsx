@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { fontClassName } from "@/components/landing/fonts";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import { Toaster } from "sonner";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Kitaabi — AI Learning Canvas",
@@ -19,8 +17,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={inter.className}>
+    <html lang="en" className={fontClassName}>
+      <body className="bg-white text-black antialiased">
         <ConvexClientProvider>{children}</ConvexClientProvider>
         <Toaster richColors position="bottom-right" />
       </body>

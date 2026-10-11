@@ -6,8 +6,29 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import { AuthGate } from "@/components/AuthGate";
+import {
+  AppLogo,
+  Button,
+  Chip,
+  Dialog,
+  buttonClass,
+  cx,
+  inputClass,
+  selectClass,
+  textareaClass,
+} from "@/components/ui/kit";
 import { ArrowLeft, Plus, Users, Search, KeyRound } from "lucide-react";
 import { toast } from "sonner";
+
+// Card tints, picked from the group id so a card keeps its colour when renamed.
+const TINTS = ["#c2b4eb", "#a4f6f8", "#faed8f", "#feb6fa", "#fbbe63", "#b8f5b1"];
+function tintFor(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return TINTS[h % TINTS.length];
+}
+
+const labelClass = "flex flex-col gap-1.5 text-xs font-bold uppercase tracking-wide text-black/60";
 
 function CreateGroupDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();
@@ -31,33 +52,46 @@ function CreateGroupDialog({ onClose }: { onClose: () => void }) {
     }
   }
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={onSubmit} className="bg-white rounded-xl p-6 max-w-md w-full shadow-lg flex flex-col gap-3">
-        <h3 className="font-semibold text-zinc-900">Create a group</h3>
-        <input name="name" required autoFocus placeholder="Group name (e.g. DBMS Study Circle)" className="rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
-        <textarea name="description" rows={2} placeholder="What is this group for?" className="rounded-lg border border-zinc-300 px-3 py-2 text-sm resize-none" />
-        <label className="text-xs text-zinc-600 flex flex-col gap-1">
+    <Dialog title="Create a group" onClose={onClose} width="max-w-md">
+      <form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <input
+          name="name"
+          required
+          autoFocus
+          placeholder="Group name (e.g. DBMS Study Circle)"
+          className={inputClass}
+        />
+        <textarea name="description" rows={2} placeholder="What is this group for?" className={textareaClass} />
+        <label className={labelClass}>
           Visibility
-          <select name="visibility" defaultValue="public" className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+          <select name="visibility" defaultValue="public" className={selectClass}>
             <option value="public">Public: anyone can find it</option>
             <option value="private">Private: only people with the invite link</option>
           </select>
         </label>
-        <label className="text-xs text-zinc-600 flex flex-col gap-1">
+        <label className={labelClass}>
           Who can join
-          <select name="joinMode" defaultValue="approval" className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+          <select name="joinMode" defaultValue="approval" className={selectClass}>
             <option value="open">Open: anyone can join</option>
             <option value="approval">Approval: requests need an owner or curator</option>
             <option value="invite">Invite-only: invite link or code</option>
           </select>
         </label>
-        <div className="flex justify-end gap-2 mt-2">
-          <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200 hover:bg-zinc-50">Cancel</button>
-          <button type="submit" disabled={busy} className="rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-50">Create</button>
+        <div className="mt-3 flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="accent" disabled={busy}>
+            Create
+          </Button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h2 className="font-display text-3xl tracking-tight">{children}</h2>;
 }
 
 function Groups() {
@@ -71,38 +105,70 @@ function Groups() {
   const [code, setCode] = useState("");
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <header className="sticky top-0 z-10 bg-white border-b border-zinc-200 px-6 py-3 flex items-center gap-4">
-        <Link href="/dashboard" className="text-zinc-400 hover:text-zinc-900" aria-label="Back to notebooks"><ArrowLeft size={18} /></Link>
-        <h1 className="text-lg font-semibold text-zinc-900 flex-1">Groups</h1>
-        <button onClick={() => setCreating(true)} className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm text-white hover:bg-zinc-700">
-          <Plus size={15} /> New group
-        </button>
+    <div className="min-h-screen bg-brand-paper">
+      <header className="sticky top-0 z-10 border-b-2 border-black bg-brand-yellow">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+          <Link
+            href="/dashboard"
+            className="grid size-9 place-items-center rounded-full transition-colors hover:bg-black/10"
+            aria-label="Back to notebooks"
+          >
+            <ArrowLeft size={18} />
+          </Link>
+          <AppLogo compact />
+          <h1 className="ml-1 hidden font-display text-2xl tracking-tight sm:block">/ Groups</h1>
+          <Button variant="accent" className="ml-auto" onClick={() => setCreating(true)}>
+            <Plus size={16} /> <span className="hidden sm:inline">New group</span>
+            <span className="sm:hidden">New</span>
+          </Button>
+        </div>
       </header>
-      <main className="mx-auto max-w-5xl px-6 py-8 flex flex-col gap-10">
+
+      <main className="mx-auto flex max-w-6xl flex-col gap-12 px-4 py-8 sm:px-6 sm:py-10">
         <section>
-          <h2 className="text-sm font-semibold text-zinc-500 uppercase tracking-wide mb-3">My groups</h2>
+          <div className="mb-5 flex items-center gap-3">
+            <SectionTitle>My groups</SectionTitle>
+            {mine && <Chip tone="black">{mine.length}</Chip>}
+          </div>
           {mine === undefined ? (
-            <p className="text-zinc-400 text-sm">Loading…</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="h-32 animate-pulse rounded-3xl border-2 border-black/10 bg-black/[0.04]" />
+              ))}
+            </div>
           ) : mine.length === 0 ? (
-            <p className="text-zinc-500 text-sm">You&apos;re not in any groups yet. Create one, or join one below.</p>
+            <div className="flex flex-col items-start gap-3 rounded-3xl border-2 border-dashed border-black/40 bg-white/40 p-6">
+              <p className="text-sm font-semibold text-black/70">
+                You&apos;re not in any groups yet. Create one, or join one below.
+              </p>
+              <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+                <Plus size={14} /> Create a group
+              </Button>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {mine.map((g) => (
                 <button
                   key={g._id}
                   disabled={g.status !== "active"}
                   onClick={() => router.push(`/groups/${g._id}`)}
-                  className="text-left rounded-xl border border-zinc-200 bg-white p-4 hover:shadow-md transition-shadow disabled:opacity-60 disabled:hover:shadow-none"
+                  className="flex flex-col rounded-3xl border-2 border-black p-4 text-left transition-[transform,box-shadow] duration-150 enabled:hover:-translate-y-0.5 enabled:hover:shadow-[4px_6px_0_#000] disabled:opacity-60"
+                  style={{ backgroundColor: tintFor(g._id) }}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-zinc-900 truncate flex-1">{g.name}</span>
-                    <span className="text-[10px] rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600 capitalize">
-                      {g.status === "pending" ? "requested" : g.role}
+                  <div className="flex w-full items-center gap-2">
+                    <span className="flex-1 truncate font-display text-2xl leading-tight tracking-tight">
+                      {g.name}
                     </span>
+                    <Chip tone={g.status === "pending" ? "orange" : "black"} className="capitalize">
+                      {g.status === "pending" ? "requested" : g.role}
+                    </Chip>
                   </div>
-                  <p className="text-xs text-zinc-500 mt-1 line-clamp-2">{g.description || "No description"}</p>
-                  <p className="text-xs text-zinc-400 mt-2 flex items-center gap-1"><Users size={12} /> {g.memberCount}</p>
+                  <p className="mt-1.5 line-clamp-2 text-[13px] font-medium text-black/70">
+                    {g.description || "No description"}
+                  </p>
+                  <p className="mt-3 flex items-center gap-1 text-xs font-bold text-black/65">
+                    <Users size={13} /> {g.memberCount}
+                  </p>
                 </button>
               ))}
             </div>
@@ -110,10 +176,12 @@ function Groups() {
         </section>
 
         <section>
-          <div className="flex items-center gap-3 mb-3 flex-wrap">
-            <h2 className="text-sm font-semibold text-zinc-500 uppercase tracking-wide flex-1">Discover</h2>
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <div className="flex-1">
+              <SectionTitle>Discover</SectionTitle>
+            </div>
             <form
-              className="flex items-center gap-1"
+              className="flex items-center gap-2"
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
@@ -124,35 +192,68 @@ function Groups() {
                 }
               }}
             >
-              <KeyRound size={14} className="text-zinc-400" />
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Invite code" className="w-32 rounded-lg border border-zinc-200 px-2 py-1 text-sm uppercase" />
-              <button className="rounded-lg border border-zinc-200 px-2 py-1 text-sm hover:bg-zinc-50" disabled={!code.trim()}>Join</button>
+              <div className="relative">
+                <KeyRound
+                  size={14}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/45"
+                />
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="Invite code"
+                  aria-label="Invite code"
+                  className={cx(inputClass, "w-40 pl-9 uppercase")}
+                />
+              </div>
+              <button className={buttonClass("primary", "md")} disabled={!code.trim()}>
+                Join
+              </button>
             </form>
             <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search public groups" className="rounded-lg border border-zinc-200 pl-8 pr-2 py-1 text-sm" />
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/45"
+              />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search public groups"
+                aria-label="Search public groups"
+                className={cx(inputClass, "w-56 pl-9")}
+              />
             </div>
           </div>
           {discover === undefined ? (
-            <p className="text-zinc-400 text-sm">Loading…</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="h-36 animate-pulse rounded-3xl border-2 border-black/10 bg-black/[0.04]" />
+              ))}
+            </div>
           ) : discover.length === 0 ? (
-            <p className="text-zinc-500 text-sm">No public groups found.</p>
+            <p className="py-8 text-sm font-semibold text-black/50">No public groups found.</p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {discover.map((g) => (
-                <div key={g._id} className="rounded-xl border border-zinc-200 bg-white p-4 flex flex-col">
-                  <span className="font-medium text-zinc-900 truncate">{g.name}</span>
-                  <p className="text-xs text-zinc-500 mt-1 line-clamp-2 flex-1">{g.description || "No description"}</p>
-                  <div className="flex items-center gap-2 mt-3">
-                    <span className="text-xs text-zinc-400 flex items-center gap-1 flex-1"><Users size={12} /> {g.memberCount}</span>
+                <div key={g._id} className="flex flex-col rounded-3xl border-2 border-black bg-white p-4">
+                  <span className="truncate font-display text-2xl leading-tight tracking-tight">{g.name}</span>
+                  <p className="mt-1.5 line-clamp-2 flex-1 text-[13px] font-medium text-black/65">
+                    {g.description || "No description"}
+                  </p>
+                  <div className="mt-4 flex items-center gap-2">
+                    <span className="flex flex-1 items-center gap-1 text-xs font-bold text-black/60">
+                      <Users size={13} /> {g.memberCount}
+                    </span>
                     {g.myStatus === "active" ? (
-                      <button onClick={() => router.push(`/groups/${g._id}`)} className="text-xs rounded-lg border border-zinc-200 px-2 py-1 hover:bg-zinc-50">Open</button>
+                      <Button variant="outline" size="sm" onClick={() => router.push(`/groups/${g._id}`)}>
+                        Open
+                      </Button>
                     ) : g.myStatus === "pending" ? (
-                      <span className="text-xs text-zinc-500">Request sent</span>
+                      <Chip tone="orange">Request sent</Chip>
                     ) : g.joinMode === "invite" ? (
-                      <span className="text-xs text-zinc-500">Invite only</span>
+                      <Chip tone="pink">Invite only</Chip>
                     ) : (
-                      <button
+                      <Button
+                        size="sm"
                         onClick={async () => {
                           try {
                             const status = await join({ groupId: g._id });
@@ -162,10 +263,9 @@ function Groups() {
                             toast.error(err instanceof Error ? err.message : "Couldn't join");
                           }
                         }}
-                        className="text-xs rounded-lg bg-zinc-900 text-white px-2 py-1 hover:bg-zinc-700"
                       >
                         {g.joinMode === "open" ? "Join" : "Request to join"}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>

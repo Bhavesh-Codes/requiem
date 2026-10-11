@@ -12,9 +12,9 @@ export const fontDisplay = Bricolage_Grotesque({
   display: "swap",
 });
 
+// variable font: every weight from one file (the app UI uses 500-700)
 export const fontBody = Figtree({
   subsets: ["latin"],
-  weight: ["600", "700"],
   variable: "--font-rq-body",
   display: "swap",
 });

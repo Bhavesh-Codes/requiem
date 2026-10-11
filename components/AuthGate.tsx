@@ -3,6 +3,7 @@
 import { ReactNode, useEffect } from "react";
 import { Authenticated, Unauthenticated, AuthLoading } from "convex/react";
 import { useRouter } from "next/navigation";
+import { Loading } from "@/components/ui/kit";
 
 function RedirectToSignIn() {
   const router = useRouter();
@@ -19,9 +20,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     <>
       <AuthLoading>
-        <div className="min-h-screen flex items-center justify-center text-zinc-400">
-          Loading…
-        </div>
+        <Loading />
       </AuthLoading>
       <Unauthenticated>
         <RedirectToSignIn />

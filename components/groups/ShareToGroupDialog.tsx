@@ -6,6 +6,7 @@ import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
+import { Button, Dialog, selectClass } from "@/components/ui/kit";
 
 // Publish a snapshot of this notebook (or one of its PDFs) to a group.
 export function ShareToGroupDialog({
@@ -25,18 +26,21 @@ export function ShareToGroupDialog({
   const active = (groups ?? []).filter((g) => g.status === "active");
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-lg flex flex-col gap-3">
-        <h3 className="font-semibold text-zinc-900">Share to a group</h3>
+    <Dialog title="Share to a group" width="max-w-md" onClose={onClose}>
+      <div className="flex flex-col gap-3">
         {groups !== undefined && active.length === 0 ? (
-          <p className="text-sm text-zinc-500">
-            You&apos;re not in any groups yet. <Link href="/groups" className="underline">Find or create one</Link>.
+          <p className="text-sm font-medium text-black/70">
+            You&apos;re not in any groups yet.{" "}
+            <Link href="/groups" className="font-bold underline">
+              Find or create one
+            </Link>
+            .
           </p>
         ) : (
           <>
-            <label className="text-xs text-zinc-600 flex flex-col gap-1">
+            <label className="flex flex-col gap-1 text-xs font-bold">
               Group
-              <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+              <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className={selectClass}>
                 <option value="">Choose a group…</option>
                 {active.map((g) => (
                   <option key={g._id} value={g._id}>
@@ -45,32 +49,33 @@ export function ShareToGroupDialog({
                 ))}
               </select>
             </label>
-            <label className="text-xs text-zinc-600 flex flex-col gap-1">
+            <label className="flex flex-col gap-1 text-xs font-bold">
               What to share
-              <select value={what} onChange={(e) => setWhat(e.target.value)} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+              <select value={what} onChange={(e) => setWhat(e.target.value)} className={selectClass}>
                 <option value="notebook">The whole notebook</option>
                 {(sources ?? []).map((s) => (
                   <option key={s._id} value={s._id}>Only the PDF: {s.name}</option>
                 ))}
               </select>
             </label>
-            <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 text-xs text-zinc-600 flex flex-col gap-2">
+            <div className="flex flex-col gap-2 rounded-2xl bg-brand-paper p-3 text-xs font-medium text-black/75">
               <p>
                 The group gets a <strong>read-only copy</strong> of what you share right now, including your
                 handwriting and annotations on it. Later edits stay private until you share again, which updates the copy.
                 Members can fork it into their own notebooks, and the group&apos;s AI can answer questions from it.
               </p>
-              <label className="flex items-start gap-2 text-zinc-700">
-                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5" />
+              <label className="flex items-start gap-2 text-black">
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 accent-brand-magenta" />
                 <span>
                   I have the right to share this material: it&apos;s my own work, or I have permission to share it.
                   Copyrighted or inappropriate content can be reported and removed.
                 </span>
               </label>
             </div>
-            <div className="flex justify-end gap-2 mt-1">
-              <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200 hover:bg-zinc-50">Cancel</button>
-              <button
+            <div className="mt-1 flex justify-end gap-2">
+              <Button variant="outline" onClick={onClose}>Cancel</Button>
+              <Button
+                variant="accent"
                 disabled={!groupId || !agreed || busy}
                 onClick={async () => {
                   setBusy(true);
@@ -92,14 +97,13 @@ export function ShareToGroupDialog({
                     setBusy(false);
                   }
                 }}
-                className="rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-40"
               >
                 Share
-              </button>
+              </Button>
             </div>
           </>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

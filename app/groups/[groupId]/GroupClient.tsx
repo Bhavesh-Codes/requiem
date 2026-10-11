@@ -10,6 +10,18 @@ import { AuthGate } from "@/components/AuthGate";
 import { GroupChat } from "@/components/groups/GroupChat";
 import { PromptDialog } from "@/components/PromptDialog";
 import {
+  AppLogo,
+  Button,
+  Chip,
+  Dialog,
+  Loading,
+  buttonClass,
+  cx,
+  inputClass,
+  selectClass,
+  textareaClass,
+} from "@/components/ui/kit";
+import {
   ArrowLeft,
   Pin,
   PinOff,
@@ -32,12 +44,26 @@ function errText(err: unknown) {
   return err instanceof Error ? err.message.replace(/^.*ConvexError: /, "").split("\n")[0] : "Something went wrong";
 }
 
+// Card tints, picked from the item id so an item keeps its colour.
+const TINTS = ["#c2b4eb", "#a4f6f8", "#faed8f", "#feb6fa", "#fbbe63", "#b8f5b1"];
+function tintFor(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return TINTS[h % TINTS.length];
+}
+
+const panel = "overflow-hidden rounded-3xl border-2 border-black bg-white divide-y divide-black/10";
+const iconAction =
+  "grid size-8 place-items-center rounded-full border-2 border-black bg-white transition-colors hover:bg-brand-pale-yellow";
+const subHeading = "mb-3 font-display text-2xl tracking-tight";
+const smallAction = buttonClass("outline", "sm");
+
 function ReportDialog({ itemId, onClose }: { itemId: Id<"groupItems">; onClose: () => void }) {
   const report = useMutation(api.groupItems.report);
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <Dialog title="Report this item" onClose={onClose}>
       <form
-        className="bg-white rounded-xl p-6 max-w-sm w-full shadow-lg flex flex-col gap-3"
+        className="flex flex-col gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -54,19 +80,22 @@ function ReportDialog({ itemId, onClose }: { itemId: Id<"groupItems">; onClose: 
           }
         }}
       >
-        <h3 className="font-semibold text-zinc-900">Report this item</h3>
-        <select name="reason" className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
+        <select name="reason" className={selectClass} aria-label="Reason">
           <option value="copyright">Copyright infringement</option>
           <option value="inappropriate">Inappropriate content</option>
           <option value="other">Something else</option>
         </select>
-        <textarea name="details" rows={3} placeholder="Details (optional)" className="rounded-lg border border-zinc-300 px-3 py-2 text-sm resize-none" />
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200">Cancel</button>
-          <button className="rounded-lg px-3 py-1.5 text-sm bg-red-600 text-white">Report</button>
+        <textarea name="details" rows={3} placeholder="Details (optional)" className={textareaClass} />
+        <div className="mt-2 flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="danger">
+            Report
+          </Button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }
 
@@ -82,7 +111,7 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
   const [reporting, setReporting] = useState<Id<"groupItems"> | null>(null);
   const [newCollection, setNewCollection] = useState(false);
   const canCurate = role !== "member";
-  if (!lib) return <p className="text-sm text-zinc-400">Loading library…</p>;
+  if (!lib) return <p className="text-sm font-semibold text-black/50">Loading library…</p>;
 
   const sorted = [...lib.items].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.publishedAt - a.publishedAt);
   const sections = [
@@ -91,44 +120,56 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7">
       {lib.myPending.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <div className="rounded-2xl border-2 border-black bg-brand-pale-orange px-4 py-3 text-sm font-semibold">
           Waiting for review: {lib.myPending.map((i) => i.title).join(", ")}
         </div>
       )}
       {canCurate && (
-        <button onClick={() => setNewCollection(true)} className="self-start flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50">
+        <Button variant="outline" size="sm" className="self-start" onClick={() => setNewCollection(true)}>
           <FolderPlus size={14} /> New collection
-        </button>
+        </Button>
       )}
       {sections.map((s) => (
         <section key={s.id ?? "none"}>
-          <div className="flex items-center gap-2 mb-2">
-            <h3 className="text-sm font-semibold text-zinc-700">{s.name}</h3>
+          <div className="mb-3 flex items-center gap-2">
+            <h3 className="font-display text-2xl tracking-tight">{s.name}</h3>
+            <Chip tone="black">{s.items.length}</Chip>
             {canCurate && s.id && (
-              <button onClick={() => void deleteCollection({ collectionId: s.id as Id<"groupCollections"> })} className="text-zinc-300 hover:text-red-600" aria-label={`Delete collection ${s.name}`}>
-                <Trash2 size={12} />
+              <button
+                onClick={() => void deleteCollection({ collectionId: s.id as Id<"groupCollections"> })}
+                className="grid size-7 place-items-center rounded-full text-black/40 transition-colors hover:bg-red-600 hover:text-white"
+                aria-label={`Delete collection ${s.name}`}
+              >
+                <Trash2 size={13} />
               </button>
             )}
           </div>
           {s.items.length === 0 ? (
-            <p className="text-xs text-zinc-400">Nothing here yet.</p>
+            <p className="text-sm font-semibold text-black/45">Nothing here yet.</p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {s.items.map((item) => (
-                <div key={item._id} data-testid="library-item" className="rounded-xl border border-zinc-200 bg-white p-4 flex flex-col gap-2">
+                <div
+                  key={item._id}
+                  data-testid="library-item"
+                  className="flex flex-col gap-3 rounded-3xl border-2 border-black p-4"
+                  style={{ backgroundColor: tintFor(item._id) }}
+                >
                   <div className="flex items-start gap-2">
-                    {item.pinned && <Pin size={13} className="text-amber-600 mt-0.5 shrink-0" />}
+                    {item.pinned && <Pin size={14} className="mt-1 shrink-0" />}
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-zinc-900 truncate">{item.title}</div>
-                      <div className="text-xs text-zinc-500">
+                      <div className="truncate font-display text-xl leading-tight tracking-tight">{item.title}</div>
+                      <div className="mt-0.5 text-xs font-semibold text-black/65">
                         {item.kind === "pdf" ? "PDF" : "Notebook"} · {item.pageCount} page{item.pageCount === 1 ? "" : "s"} · by {item.authorName}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <Link href={`/groups/${groupId}/items/${item._id}`} className="flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-xs hover:bg-zinc-50"><Eye size={12} /> View</Link>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Link href={`/groups/${groupId}/items/${item._id}`} className={smallAction}>
+                      <Eye size={13} /> View
+                    </Link>
                     <button
                       onClick={async () => {
                         try {
@@ -139,23 +180,28 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
                           toast.error(errText(err));
                         }
                       }}
-                      className="flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-xs hover:bg-zinc-50"
+                      className={smallAction}
                     >
-                      <GitFork size={12} /> Fork
+                      <GitFork size={13} /> Fork
                     </button>
-                    <button onClick={() => setReporting(item._id)} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-50" aria-label="Report">
-                      <Flag size={12} />
+                    <button onClick={() => setReporting(item._id)} className={iconAction} aria-label="Report" title="Report">
+                      <Flag size={13} />
                     </button>
                     {canCurate && (
                       <>
-                        <button onClick={() => void setPinned({ itemId: item._id, pinned: !item.pinned })} className="rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-50" aria-label={item.pinned ? "Unpin" : "Pin"}>
-                          {item.pinned ? <PinOff size={12} /> : <Pin size={12} />}
+                        <button
+                          onClick={() => void setPinned({ itemId: item._id, pinned: !item.pinned })}
+                          className={iconAction}
+                          aria-label={item.pinned ? "Unpin" : "Pin"}
+                          title={item.pinned ? "Unpin" : "Pin"}
+                        >
+                          {item.pinned ? <PinOff size={13} /> : <Pin size={13} />}
                         </button>
                         {lib.collections.length > 0 && (
                           <select
                             value={item.collectionId ?? ""}
                             onChange={(e) => void setCollection({ itemId: item._id, collectionId: (e.target.value || null) as Id<"groupCollections"> | null })}
-                            className="rounded-md border border-zinc-200 px-1 py-0.5 text-xs"
+                            className={cx(selectClass, "h-8 w-auto max-w-36 bg-white text-xs")}
                             aria-label="Collection"
                           >
                             <option value="">No collection</option>
@@ -168,10 +214,11 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
                             await remove({ itemId: item._id });
                             toast.success("Removed");
                           }}
-                          className="rounded-md px-2 py-1 text-xs text-zinc-400 hover:text-red-600 hover:bg-red-50"
+                          className={cx(iconAction, "hover:bg-red-600 hover:text-white")}
                           aria-label="Remove item"
+                          title="Remove"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={13} />
                         </button>
                       </>
                     )}
@@ -210,7 +257,7 @@ function Members({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
   const removeMember = useMutation(api.groups.removeMember);
   const transfer = useMutation(api.groups.transferOwnership);
   const leave = useMutation(api.groups.leave);
-  if (!members) return <p className="text-sm text-zinc-400">Loading members…</p>;
+  if (!members) return <p className="text-sm font-semibold text-black/50">Loading members…</p>;
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -220,24 +267,29 @@ function Members({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
     }
   };
   return (
-    <div className="flex flex-col gap-4">
-      <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+    <div className="flex max-w-3xl flex-col gap-4">
+      <ul className={panel}>
         {members.map((m) => (
-          <li key={m.userId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-            <span className="flex-1 truncate">{m.name}{m.isMe && <span className="text-zinc-400"> (you)</span>}</span>
-            <span className="text-xs rounded-full bg-zinc-100 px-2 py-0.5 capitalize text-zinc-600">{m.role}</span>
+          <li key={m.userId} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
+            <span className="flex-1 truncate font-semibold">
+              {m.name}
+              {m.isMe && <span className="font-medium text-black/45"> (you)</span>}
+            </span>
+            <Chip tone={m.role === "owner" ? "pink" : m.role === "curator" ? "blue" : "yellow"} className="capitalize">
+              {m.role}
+            </Chip>
             {role === "owner" && !m.isMe && m.role !== "owner" && (
               <>
-                <button onClick={() => run(() => setRole({ groupId, userId: m.userId, role: m.role === "curator" ? "member" : "curator" }), "Role updated")} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">
+                <button onClick={() => run(() => setRole({ groupId, userId: m.userId, role: m.role === "curator" ? "member" : "curator" }), "Role updated")} className={smallAction}>
                   {m.role === "curator" ? "Revoke curator" : "Make curator"}
                 </button>
-                <button onClick={() => confirm(`Make ${m.name} the owner? You'll become a curator.`) && run(() => transfer({ groupId, userId: m.userId }), "Ownership transferred")} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">
+                <button onClick={() => confirm(`Make ${m.name} the owner? You'll become a curator.`) && run(() => transfer({ groupId, userId: m.userId }), "Ownership transferred")} className={smallAction}>
                   Make owner
                 </button>
               </>
             )}
             {!m.isMe && m.role !== "owner" && (role === "owner" || (role === "curator" && m.role === "member")) && (
-              <button onClick={() => confirm(`Remove ${m.name} from the group?`) && run(() => removeMember({ groupId, userId: m.userId }), "Member removed")} className="text-xs rounded-md px-2 py-1 text-zinc-400 hover:text-red-600 hover:bg-red-50">
+              <button onClick={() => confirm(`Remove ${m.name} from the group?`) && run(() => removeMember({ groupId, userId: m.userId }), "Member removed")} className={buttonClass("ghost", "sm", "text-red-600 hover:bg-red-50")}>
                 Remove
               </button>
             )}
@@ -245,14 +297,16 @@ function Members({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
         ))}
       </ul>
       {role !== "owner" && (
-        <button
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start text-red-600"
           onClick={() => confirm("Leave this group?") && run(async () => { await leave({ groupId }); router.push("/groups"); }, "You left the group")}
-          className="self-start text-sm text-red-600 hover:underline"
         >
           Leave group
-        </button>
+        </Button>
       )}
-      {role === "owner" && <p className="text-xs text-zinc-500">To leave, first make another member the owner.</p>}
+      {role === "owner" && <p className="text-xs font-semibold text-black/55">To leave, first make another member the owner.</p>}
     </div>
   );
 }
@@ -263,21 +317,29 @@ function Pending({ groupId }: { groupId: Id<"groups"> }) {
   const review = useMutation(api.groupItems.review);
   const respond = useMutation(api.groups.respondToJoin);
   const resolve = useMutation(api.groupItems.resolveReport);
-  if (!pending || !joins) return <p className="text-sm text-zinc-400">Loading…</p>;
+  if (!pending || !joins) return <p className="text-sm font-semibold text-black/50">Loading…</p>;
   const empty = pending.items.length + joins.length + pending.reports.length === 0;
+  const approve = buttonClass("primary", "sm", "bg-emerald-600 hover:bg-emerald-700");
+  const reject = buttonClass("outline", "sm", "text-red-600");
   return (
-    <div className="flex flex-col gap-6">
-      {empty && <p className="text-sm text-zinc-500">Nothing waiting for review.</p>}
+    <div className="flex max-w-3xl flex-col gap-8">
+      {empty && (
+        <div className="rounded-3xl border-2 border-dashed border-black/40 bg-white/40 p-8 text-center text-sm font-semibold text-black/60">
+          Nothing waiting for review.
+        </div>
+      )}
       {pending.items.length > 0 && (
         <section>
-          <h3 className="text-sm font-semibold text-zinc-700 mb-2">Submissions</h3>
-          <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+          <h3 className={subHeading}>Submissions</h3>
+          <ul className={panel}>
             {pending.items.map((i) => (
-              <li key={i._id} data-testid="pending-item" className="flex items-center gap-2 px-4 py-2.5 text-sm">
-                <span className="flex-1 truncate">{i.title} <span className="text-zinc-400">· {i.pageCount} pages · by {i.authorName}</span></span>
-                <Link href={`/groups/${groupId}/items/${i._id}`} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">Preview</Link>
-                <button onClick={() => void review({ itemId: i._id, approve: true })} className="text-xs rounded-md bg-emerald-600 text-white px-2 py-1">Approve</button>
-                <button onClick={() => void review({ itemId: i._id, approve: false })} className="text-xs rounded-md border border-zinc-200 px-2 py-1 text-red-600">Reject</button>
+              <li key={i._id} data-testid="pending-item" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
+                <span className="min-w-0 flex-1 truncate font-semibold">
+                  {i.title} <span className="font-medium text-black/50">· {i.pageCount} pages · by {i.authorName}</span>
+                </span>
+                <Link href={`/groups/${groupId}/items/${i._id}`} className={smallAction}>Preview</Link>
+                <button onClick={() => void review({ itemId: i._id, approve: true })} className={approve}>Approve</button>
+                <button onClick={() => void review({ itemId: i._id, approve: false })} className={reject}>Reject</button>
               </li>
             ))}
           </ul>
@@ -285,13 +347,13 @@ function Pending({ groupId }: { groupId: Id<"groups"> }) {
       )}
       {joins.length > 0 && (
         <section>
-          <h3 className="text-sm font-semibold text-zinc-700 mb-2">Join requests</h3>
-          <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+          <h3 className={subHeading}>Join requests</h3>
+          <ul className={panel}>
             {joins.map((j) => (
-              <li key={j.userId} className="flex items-center gap-2 px-4 py-2.5 text-sm">
-                <span className="flex-1 truncate">{j.name}</span>
-                <button onClick={() => void respond({ groupId, userId: j.userId, approve: true })} className="text-xs rounded-md bg-emerald-600 text-white px-2 py-1">Approve</button>
-                <button onClick={() => void respond({ groupId, userId: j.userId, approve: false })} className="text-xs rounded-md border border-zinc-200 px-2 py-1 text-red-600">Decline</button>
+              <li key={j.userId} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
+                <span className="flex-1 truncate font-semibold">{j.name}</span>
+                <button onClick={() => void respond({ groupId, userId: j.userId, approve: true })} className={approve}>Approve</button>
+                <button onClick={() => void respond({ groupId, userId: j.userId, approve: false })} className={reject}>Decline</button>
               </li>
             ))}
           </ul>
@@ -299,18 +361,18 @@ function Pending({ groupId }: { groupId: Id<"groups"> }) {
       )}
       {pending.reports.length > 0 && (
         <section>
-          <h3 className="text-sm font-semibold text-zinc-700 mb-2">Reports</h3>
-          <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+          <h3 className={subHeading}>Reports</h3>
+          <ul className={panel}>
             {pending.reports.map((r) => (
-              <li key={r._id} className="flex items-center gap-2 px-4 py-2.5 text-sm">
-                <span className="flex-1 min-w-0">
-                  <span className="font-medium">{r.itemTitle}</span>
-                  <span className="text-zinc-500"> · {r.reason} · by {r.reportedBy}</span>
-                  {r.details && <span className="block text-xs text-zinc-500 truncate">{r.details}</span>}
+              <li key={r._id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold">{r.itemTitle}</span>
+                  <span className="font-medium text-black/55"> · {r.reason} · by {r.reportedBy}</span>
+                  {r.details && <span className="block truncate text-xs font-medium text-black/55">{r.details}</span>}
                 </span>
-                <Link href={`/groups/${groupId}/items/${r.itemId}`} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">View</Link>
-                <button onClick={() => void resolve({ reportId: r._id, removeItem: false })} className="text-xs rounded-md border border-zinc-200 px-2 py-1">Dismiss</button>
-                <button onClick={() => void resolve({ reportId: r._id, removeItem: true })} className="text-xs rounded-md bg-red-600 text-white px-2 py-1">Remove item</button>
+                <Link href={`/groups/${groupId}/items/${r.itemId}`} className={smallAction}>View</Link>
+                <button onClick={() => void resolve({ reportId: r._id, removeItem: false })} className={smallAction}>Dismiss</button>
+                <button onClick={() => void resolve({ reportId: r._id, removeItem: true })} className={buttonClass("danger", "sm")}>Remove item</button>
               </li>
             ))}
           </ul>
@@ -327,9 +389,9 @@ function Settings({ group }: { group: { _id: Id<"groups">; name: string; descrip
   const del = useMutation(api.groups.deleteGroup);
   const link = typeof window !== "undefined" && group.inviteCode ? `${window.location.origin}/join/${group.inviteCode}` : "";
   return (
-    <div className="flex flex-col gap-6 max-w-lg">
+    <div className="flex max-w-lg flex-col gap-6">
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-3 rounded-3xl border-2 border-black bg-white p-5"
         onSubmit={async (e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -347,39 +409,42 @@ function Settings({ group }: { group: { _id: Id<"groups">; name: string; descrip
           }
         }}
       >
-        <input name="name" defaultValue={group.name} className="rounded-lg border border-zinc-300 px-3 py-2 text-sm" aria-label="Group name" />
-        <textarea name="description" defaultValue={group.description} rows={2} className="rounded-lg border border-zinc-300 px-3 py-2 text-sm resize-none" aria-label="Description" />
-        <select name="visibility" defaultValue={group.visibility} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm" aria-label="Visibility">
+        <h3 className="font-display text-2xl tracking-tight">Group settings</h3>
+        <input name="name" defaultValue={group.name} className={inputClass} aria-label="Group name" />
+        <textarea name="description" defaultValue={group.description} rows={2} className={textareaClass} aria-label="Description" />
+        <select name="visibility" defaultValue={group.visibility} className={selectClass} aria-label="Visibility">
           <option value="public">Public</option>
           <option value="private">Private</option>
         </select>
-        <select name="joinMode" defaultValue={group.joinMode} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm" aria-label="Join mode">
+        <select name="joinMode" defaultValue={group.joinMode} className={selectClass} aria-label="Join mode">
           <option value="open">Open</option>
           <option value="approval">Approval required</option>
           <option value="invite">Invite-only</option>
         </select>
-        <button className="self-start rounded-lg bg-zinc-900 text-white px-3 py-1.5 text-sm">Save</button>
+        <Button type="submit" variant="accent" className="mt-1 self-start">Save</Button>
       </form>
-      <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold text-zinc-700">Invite link</h3>
+      <section className="flex flex-col gap-2 rounded-3xl border-2 border-black bg-brand-pale-yellow p-5">
+        <h3 className="font-display text-2xl tracking-tight">Invite link</h3>
         <div className="flex items-center gap-2">
-          <code className="flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs" data-testid="invite-link">{link}</code>
-          <button onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Copied"))} className="rounded-md border border-zinc-200 p-1.5" aria-label="Copy invite link"><Copy size={13} /></button>
-          <button onClick={() => void regenerate({ groupId: group._id })} className="rounded-md border border-zinc-200 p-1.5" aria-label="New invite link" title="Make a new link (the old one stops working)"><RefreshCw size={13} /></button>
+          <code className="flex-1 truncate rounded-full bg-white px-3 py-2 text-xs font-semibold" data-testid="invite-link">{link}</code>
+          <button onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Copied"))} className={iconAction} aria-label="Copy invite link"><Copy size={14} /></button>
+          <button onClick={() => void regenerate({ groupId: group._id })} className={iconAction} aria-label="New invite link" title="Make a new link (the old one stops working)"><RefreshCw size={14} /></button>
         </div>
-        <p className="text-xs text-zinc-500">Code: {group.inviteCode}. Anyone with the link joins directly.</p>
+        <p className="text-xs font-semibold text-black/65">Code: {group.inviteCode}. Anyone with the link joins directly.</p>
       </section>
-      <section>
-        <button
+      <section className="flex flex-col items-start gap-2 rounded-3xl border-2 border-red-600 bg-white p-5">
+        <h3 className="font-display text-2xl tracking-tight text-red-600">Danger zone</h3>
+        <Button
+          variant="danger"
+          size="sm"
           onClick={async () => {
             if (!confirm(`Delete "${group.name}" and its library? Members' forks are kept.`)) return;
             await del({ groupId: group._id });
             router.push("/groups");
           }}
-          className="text-sm text-red-600 hover:underline"
         >
           Delete group
-        </button>
+        </Button>
       </section>
     </div>
   );
@@ -389,7 +454,7 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
   const group = useQuery(api.groups.get, { groupId });
   const lib = useQuery(api.groupItems.listLibrary, group ? { groupId } : "skip");
   const [tab, setTab] = useState<Tab>("library");
-  if (group === undefined) return <div className="min-h-screen flex items-center justify-center text-zinc-400">Loading group…</div>;
+  if (group === undefined) return <Loading label="Loading group…" />;
   const role = group.myRole;
   const tabs: [Tab, string][] = [
     ["library", "Library"],
@@ -398,24 +463,46 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
     ...(role === "owner" ? ([["settings", "Settings"]] as [Tab, string][]) : []),
   ];
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <header className="sticky top-0 z-10 bg-white border-b border-zinc-200 px-6 py-3 flex items-center gap-3">
-        <Link href="/groups" className="text-zinc-400 hover:text-zinc-900" aria-label="Back to groups"><ArrowLeft size={18} /></Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold text-zinc-900 truncate">{group.name}</h1>
-          <p className="text-xs text-zinc-500 flex items-center gap-1"><Users size={12} /> {group.memberCount} · you are {role === "owner" ? "the owner" : `a ${role}`}</p>
+    <div className="min-h-screen bg-brand-paper">
+      <header className="sticky top-0 z-10 border-b-2 border-black bg-brand-yellow">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
+          <Link
+            href="/groups"
+            className="grid size-9 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/10"
+            aria-label="Back to groups"
+          >
+            <ArrowLeft size={18} />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-display text-2xl leading-tight tracking-tight">{group.name}</h1>
+            <p className="flex items-center gap-1 text-xs font-bold text-black/65">
+              <Users size={12} /> {group.memberCount} · you are {role === "owner" ? "the owner" : `a ${role}`}
+            </p>
+          </div>
+          <div className="hidden sm:block">
+            <AppLogo compact />
+          </div>
         </div>
+        <nav className="mx-auto flex max-w-6xl gap-1.5 overflow-x-auto px-4 pb-3 sm:px-6" role="tablist">
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={cx(
+                "h-8 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors",
+                tab === key ? "bg-black text-white" : "text-black hover:bg-black/10",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
       </header>
-      <nav className="bg-white border-b border-zinc-200 px-6 flex gap-4" role="tablist">
-        {tabs.map(([key, label]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`py-2.5 text-sm border-b-2 ${tab === key ? "border-zinc-900 text-zinc-900 font-medium" : "border-transparent text-zinc-500 hover:text-zinc-800"}`}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      <main className="mx-auto max-w-6xl px-6 py-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         {tab === "library" && (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_380px]">
             <Library groupId={groupId} role={role} />
             <GroupChat groupId={groupId} items={lib?.items ?? []} />
           </div>

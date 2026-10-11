@@ -7,6 +7,7 @@ import { Id } from "@/convex/_generated/dataModel";
 import { FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { importPdfFile, MAX_PDF_PAGES } from "@/lib/pdf/importPdf";
+import { Button } from "@/components/ui/kit";
 
 // Imports a PDF into the project after `afterOrder` (or at the end).
 export function ImportPdfButton({
@@ -72,14 +73,14 @@ export function ImportPdfButton({
           if (file) void onFile(file);
         }}
       />
-      <button
+      <Button
+        variant="soft"
         onClick={() => inputRef.current?.click()}
         disabled={busy}
         title={`Import a PDF (max 25 MB, ${MAX_PDF_PAGES} pages) after the current page`}
-        className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-50"
       >
-        <FileUp size={15} /> Import PDF
-      </button>
+        <FileUp size={15} /> <span className="hidden lg:inline">Import PDF</span>
+      </Button>
     </>
   );
 }

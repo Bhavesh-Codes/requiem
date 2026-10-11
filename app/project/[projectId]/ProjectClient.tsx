@@ -20,27 +20,29 @@ import {
   Sparkles,
   Share2,
 } from "lucide-react";
+import { AppLogo, Button, buttonClass, cx, Loading } from "@/components/ui/kit";
 import { ShareToGroupDialog } from "@/components/groups/ShareToGroupDialog";
 import { AIPanel } from "@/components/ai/AIPanel";
 import { ImportPdfButton } from "@/components/pdf/ImportPdfButton";
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
+  const pill = "hidden items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold sm:flex";
   if (status === "saving" || status === "unsaved") {
     return (
-      <span className="flex items-center gap-1 text-xs text-zinc-500">
+      <span className={cx(pill, "bg-white/70 text-black/70")} role="status">
         <Loader2 size={12} className="animate-spin" /> Saving…
       </span>
     );
   }
   if (status === "error") {
     return (
-      <span className="flex items-center gap-1 text-xs text-red-600">
+      <span className={cx(pill, "bg-red-600 text-white")} role="status">
         <CircleAlert size={12} /> Save failed
       </span>
     );
   }
   return (
-    <span className="flex items-center gap-1 text-xs text-zinc-500">
+    <span className={cx(pill, "bg-white/70 text-black/70")} role="status">
       <Check size={12} /> Saved
     </span>
   );
@@ -108,49 +110,48 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
   }
 
   if (project === undefined || pages === undefined) {
-    return (
-      <div className="h-screen flex items-center justify-center text-zinc-400">
-        Loading project…
-      </div>
-    );
+    return <Loading label="Loading project…" />;
   }
 
   return (
-    <div className="h-screen flex flex-col bg-zinc-50">
-      <header className="h-12 shrink-0 border-b border-zinc-200 bg-white px-4 flex items-center gap-3">
-        <Link href="/dashboard" className="text-zinc-400 hover:text-zinc-900" title="Back to projects">
+    <div className="flex h-screen flex-col bg-brand-lilac">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b-2 border-black bg-brand-yellow px-3 sm:px-4">
+        <Link
+          href="/dashboard"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-white/70 transition-colors hover:bg-white"
+          title="Back to projects"
+          aria-label="Back to projects"
+        >
           <ArrowLeft size={18} />
         </Link>
+        <span className="hidden md:block">
+          <AppLogo href="/dashboard" compact />
+        </span>
+        <span className="hidden h-6 w-0.5 rounded bg-black/20 md:block" />
         <input
           key={project.title}
           defaultValue={project.title}
+          aria-label="Project title"
           onBlur={(e) => {
             if (e.target.value !== project.title) {
               void renameProject({ projectId, title: e.target.value });
             }
           }}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="font-medium text-zinc-900 bg-transparent rounded px-1 focus:outline-none focus:ring-2 focus:ring-zinc-900"
+          className="h-9 min-w-0 max-w-[16rem] flex-1 truncate rounded-full border-2 border-transparent bg-transparent px-3 font-display text-lg tracking-tight outline-none transition-colors hover:bg-white/50 focus:border-black focus:bg-white sm:flex-none sm:w-64"
         />
         <SaveIndicator status={status} />
         <div className="flex-1" />
-        <button
+        <Button
+          variant={showAI ? "primary" : "soft"}
           onClick={() => setShowAI((s) => !s)}
           aria-pressed={showAI}
-          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm border ${
-            showAI
-              ? "bg-zinc-900 text-white border-zinc-900"
-              : "border-zinc-200 hover:bg-zinc-50"
-          }`}
         >
-          <Sparkles size={15} /> Ask AI
-        </button>
-        <button
-          onClick={() => setSharing(true)}
-          className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50"
-        >
-          <Share2 size={15} /> Share
-        </button>
+          <Sparkles size={15} /> <span className="hidden lg:inline">Ask AI</span>
+        </Button>
+        <Button variant="soft" onClick={() => setSharing(true)}>
+          <Share2 size={15} /> <span className="hidden lg:inline">Share</span>
+        </Button>
         <ImportPdfButton
           projectId={projectId}
           afterOrder={pages.find((p) => p._id === currentPageId)?.order ?? pages[pages.length - 1]?.order ?? null}
@@ -163,9 +164,9 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
         <button
           onClick={() => void onExport()}
           disabled={exporting}
-          className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-50"
+          className={buttonClass("primary", "md")}
         >
-          <FileDown size={15} /> Export PDF
+          <FileDown size={15} /> <span className="hidden lg:inline">Export PDF</span>
         </button>
       </header>
       <div className="flex-1 flex min-h-0">
@@ -178,7 +179,7 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
         {currentPageId ? (
           <PageEditor key={currentPageId} pageId={currentPageId} onStatus={onStatus} />
         ) : (
-          <div className="flex-1 flex items-center justify-center text-zinc-400">
+          <div className="flex flex-1 items-center justify-center text-sm font-semibold text-black/50">
             Add a page to start.
           </div>
         )}

@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Markdown } from "@/components/ai/Markdown";
 import { Send, Trash2, Library, Loader2 } from "lucide-react";
+import { textareaClass } from "@/components/ui/kit";
 import { toast } from "sonner";
 
 function Answer({
@@ -20,7 +21,7 @@ function Answer({
   const [text] = useSmoothText(message.text, { startStreaming: message.status === "streaming" });
   if (!text && message.status === "streaming") return <Thinking />;
   return (
-    <div className="text-sm text-zinc-800">
+    <div className="text-sm font-medium text-black">
       <Markdown onGroupCitation={onGroupCitation}>{text}</Markdown>
     </div>
   );
@@ -28,7 +29,7 @@ function Answer({
 
 function Thinking() {
   return (
-    <div className="flex items-center gap-2 text-sm text-zinc-400">
+    <div className="flex items-center gap-2 text-sm font-semibold text-black/50">
       <Loader2 size={14} className="animate-spin" /> Searching the library…
     </div>
   );
@@ -85,14 +86,14 @@ export function GroupChat({
   }
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white flex flex-col h-[560px]">
-      <div className="h-11 shrink-0 px-3 flex items-center gap-2 border-b border-zinc-200">
-        <Library size={15} className="text-zinc-500" />
-        <span className="text-sm font-medium text-zinc-900 flex-1">Ask the group library</span>
+    <section className="overflow-hidden rounded-3xl border-2 border-black bg-white flex flex-col h-[560px] shadow-pop-black">
+      <div className="h-12 shrink-0 px-4 flex items-center gap-2 border-b-2 border-black bg-brand-pale-yellow">
+        <Library size={16} />
+        <span className="font-display text-lg tracking-tight flex-1">Ask the group library</span>
         {threadId && (
           <button
             onClick={() => void clear({ groupId })}
-            className="p-1.5 rounded text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+            className="grid size-8 place-items-center rounded-full text-black/60 transition-colors hover:bg-black/10 hover:text-black"
             aria-label="Clear chat history"
             title="Clear chat history"
           >
@@ -102,14 +103,14 @@ export function GroupChat({
       </div>
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-4">
         {(!messages || messages.length === 0) && !sending && (
-          <p className="text-sm text-zinc-500 text-center mt-8 px-4">
+          <p className="text-sm font-medium text-black/60 text-center mt-8 px-4">
             Answers come only from approved items in this group&apos;s library, with the page they came from.
             Members&apos; private annotations are never included.
           </p>
         )}
         {messages?.map((m) =>
           m.role === "user" ? (
-            <div key={m.key} className="self-end max-w-[85%] rounded-2xl rounded-br-md bg-zinc-900 text-white text-sm px-3 py-2 whitespace-pre-wrap">
+            <div key={m.key} className="self-end max-w-[85%] rounded-2xl rounded-br-md bg-brand-pale-pink border-2 border-black text-black font-medium text-sm px-3 py-2 whitespace-pre-wrap">
               {m.text}
             </div>
           ) : (
@@ -118,7 +119,7 @@ export function GroupChat({
         )}
         {awaiting && <Thinking />}
       </div>
-      <form onSubmit={onSend} className="shrink-0 border-t border-zinc-200 p-3 flex items-end gap-2">
+      <form onSubmit={onSend} className="shrink-0 border-t-2 border-black p-3 flex items-end gap-2">
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -130,12 +131,12 @@ export function GroupChat({
           }}
           rows={2}
           placeholder="Ask the library…"
-          className="flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
+          className={`${textareaClass} flex-1`}
         />
         <button
           type="submit"
           disabled={!input.trim() || awaiting}
-          className="rounded-lg bg-zinc-900 p-2.5 text-white hover:bg-zinc-700 disabled:opacity-40"
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-black text-white transition-colors hover:bg-brand-violet disabled:pointer-events-none disabled:opacity-40"
           aria-label="Send"
         >
           <Send size={15} />
