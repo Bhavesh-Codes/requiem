@@ -7,12 +7,43 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AuthGate } from "@/components/AuthGate";
 import { Markdown } from "@/components/ai/Markdown";
-import { ArrowLeft, Check, X, Loader2, RotateCcw } from "lucide-react";
+import { ArrowLeft, Check, X, Loader2, RotateCcw, Trophy } from "lucide-react";
 import { toast } from "sonner";
 
 const TYPE_LABEL = { mcq: "Multiple choice", truefalse: "True / false", short: "Short answer" } as const;
 
-function Quiz({ projectId, quizId }: { projectId: Id<"projects">; quizId: Id<"quizzes"> }) {
+function Leaderboard({ quizId }: { quizId: Id<"quizzes"> }) {
+  const rows = useQuery(api.quizzes.leaderboard, { quizId });
+  if (!rows || rows.length === 0) return null;
+  return (
+    <section className="rounded-xl border border-zinc-200 bg-white p-5" data-testid="leaderboard">
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-800 mb-2">
+        <Trophy size={15} className="text-amber-500" /> Leaderboard
+      </h2>
+      <ol className="flex flex-col gap-1 text-sm">
+        {rows.map((r) => (
+          <li key={r.rank} className={`flex items-center gap-2 rounded-md px-2 py-1 ${r.isMe ? "bg-amber-50 font-medium" : ""}`}>
+            <span className="w-6 text-zinc-400">#{r.rank}</span>
+            <span className="flex-1 truncate">{r.name}{r.isMe && " (you)"}</span>
+            <span className="tabular-nums">{Math.round(r.score * 100)}%</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+// The quiz player. Notebook quizzes link back to the notebook's pages; group
+// quizzes link to the library item and show a leaderboard once taken.
+function Quiz({
+  quizId,
+  backHref,
+  sourceHref,
+}: {
+  quizId: Id<"quizzes">;
+  backHref: string;
+  sourceHref: (pageId: Id<"pages">, number: number) => string;
+}) {
   const quiz = useQuery(api.quizzes.get, { quizId });
   const submit = useAction(api.quizzes.submit);
   const [answers, setAnswers] = useState<string[]>([]);
@@ -47,7 +78,7 @@ function Quiz({ projectId, quizId }: { projectId: Id<"projects">; quizId: Id<"qu
   return (
     <div className="min-h-screen bg-zinc-50">
       <header className="sticky top-0 z-10 bg-white border-b border-zinc-200 px-6 py-3 flex items-center gap-3">
-        <Link href={`/project/${projectId}`} className="text-zinc-400 hover:text-zinc-900" aria-label="Back to notes"><ArrowLeft size={18} /></Link>
+        <Link href={backHref} className="text-zinc-400 hover:text-zinc-900" aria-label="Back"><ArrowLeft size={18} /></Link>
         <div className="min-w-0 flex-1">
           <h1 className="font-semibold text-zinc-900 truncate">{quiz.title}</h1>
           <p className="text-xs text-zinc-500 capitalize">{quiz.questions.length} questions · {quiz.difficulty}</p>
@@ -78,6 +109,8 @@ function Quiz({ projectId, quizId }: { projectId: Id<"projects">; quizId: Id<"qu
           </section>
         )}
 
+        {review && quiz.groupId && <Leaderboard quizId={quizId} />}
+
         {quiz.questions.map((q, i) => {
           const r = review?.review[i];
           return (
@@ -88,7 +121,7 @@ function Quiz({ projectId, quizId }: { projectId: Id<"projects">; quizId: Id<"qu
                 <span>·</span>
                 <span>{q.topic}</span>
                 {q.source && (
-                  <Link href={`/project/${projectId}?page=${q.source.pageId}`} className="ml-auto rounded-full bg-blue-50 border border-blue-200 px-1.5 text-[11px] text-blue-700 hover:bg-blue-100">
+                  <Link href={sourceHref(q.source.pageId, q.source.number)} className="ml-auto rounded-full bg-blue-50 border border-blue-200 px-1.5 text-[11px] text-blue-700 hover:bg-blue-100">
                     From Page {q.source.number}
                   </Link>
                 )}
@@ -138,7 +171,33 @@ export function QuizClient({ params }: { params: Promise<{ projectId: string; qu
   const { projectId, quizId } = use(params);
   return (
     <AuthGate>
-      <Quiz projectId={projectId as Id<"projects">} quizId={quizId as Id<"quizzes">} />
+      <Quiz
+        quizId={quizId as Id<"quizzes">}
+        backHref={`/project/${projectId}`}
+        sourceHref={(pageId) => `/project/${projectId}?page=${pageId}`}
+      />
     </AuthGate>
+  );
+}
+
+// A quiz shared with a group: sources open the library item's viewer.
+export function GroupQuizClient({ params }: { params: Promise<{ groupId: string; quizId: string }> }) {
+  const { groupId, quizId } = use(params);
+  return (
+    <AuthGate>
+      <GroupQuiz groupId={groupId} quizId={quizId as Id<"quizzes">} />
+    </AuthGate>
+  );
+}
+
+function GroupQuiz({ groupId, quizId }: { groupId: string; quizId: Id<"quizzes"> }) {
+  const quiz = useQuery(api.quizzes.get, { quizId });
+  const itemId = quiz?.itemId;
+  return (
+    <Quiz
+      quizId={quizId}
+      backHref={`/groups/${groupId}`}
+      sourceHref={(_, number) => (itemId ? `/groups/${groupId}/items/${itemId}?page=${number}` : `/groups/${groupId}`)}
+    />
   );
 }

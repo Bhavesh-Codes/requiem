@@ -33,14 +33,13 @@ export function ImportPdfButton({
     try {
       const result = await importPdfFile(
         file,
-        projectId,
         afterOrder,
         beforeOrder,
         {
           generateUploadUrl: () => generateUploadUrl(),
           findReusable: (sha256) => convex.query(api.sources.findReusable, { sha256 }),
-          importPdf: (args) => importPdf(args),
-          setScannedImage: (args) => setScannedImage(args),
+          importPdf: (args) => importPdf({ projectId, ...args }),
+          setScannedImage: (_, args) => setScannedImage(args),
         },
         (message) => toast.loading(message, { id: toastId }),
       );

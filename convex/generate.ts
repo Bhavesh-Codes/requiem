@@ -4,13 +4,14 @@ import {
   mutation,
   internalQuery,
   internalMutation,
+  QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
-import { Id } from "./_generated/dataModel";
+import { Doc, Id } from "./_generated/dataModel";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { requireProject } from "./helpers";
+import { logActivity, requireGroupPermission, requireProject } from "./helpers";
 import { withTextModel } from "./ai/models";
 import { SUMMARY_PROMPT, MERGE_SUMMARIES_PROMPT, quizPrompt } from "./ai/prompts";
 import { batchPages, formatNotes, splitCount, type NotePage } from "./lib/notes";
@@ -21,35 +22,60 @@ const qType = v.union(v.literal("mcq"), v.literal("truefalse"), v.literal("short
 
 // The notes an AI action works from, after checking the caller owns the
 // project. Summaries and quizzes use every page (full coverage), not top-k.
+async function notesOf(
+  ctx: QueryCtx,
+  projectId: Id<"projects">,
+  onlyPageId?: Id<"pages">,
+): Promise<NotePage[]> {
+  const pages = await ctx.db
+    .query("pages")
+    .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
+    .take(500);
+  const notes: NotePage[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    if (onlyPageId && p._id !== onlyPageId) continue;
+    const e = await ctx.db
+      .query("pageExtractions")
+      .withIndex("by_page", (q) => q.eq("pageId", p._id))
+      .unique();
+    // a stale extraction is still the best text we have for the page
+    const text = e?.text ?? "";
+    if (!text.trim()) continue;
+    const source = p.sourceId ? await ctx.db.get(p.sourceId) : null;
+    notes.push({
+      pageId: p._id,
+      number: i + 1,
+      title: p.title,
+      sourceName: source?.name ?? null,
+      text,
+    });
+  }
+  return notes;
+}
+
 export const loadNotes = internalQuery({
   args: { projectId: v.id("projects"), scope, pageId: v.optional(v.id("pages")) },
   handler: async (ctx, args) => {
     const { userId, project } = await requireProject(ctx, args.projectId);
-    const pages = await ctx.db
-      .query("pages")
-      .withIndex("by_project_order", (q) => q.eq("projectId", args.projectId))
-      .take(500);
-    const notes: NotePage[] = [];
-    for (let i = 0; i < pages.length; i++) {
-      const p = pages[i];
-      if (args.scope === "page" && p._id !== args.pageId) continue;
-      const e = await ctx.db
-        .query("pageExtractions")
-        .withIndex("by_page", (q) => q.eq("pageId", p._id))
-        .unique();
-      // a stale extraction is still the best text we have for the page
-      const text = e?.text ?? "";
-      if (!text.trim()) continue;
-      const source = p.sourceId ? await ctx.db.get(p.sourceId) : null;
-      notes.push({
-        pageId: p._id,
-        number: i + 1,
-        title: p.title,
-        sourceName: source?.name ?? null,
-        text,
-      });
-    }
-    return { userId, projectTitle: project.title, pages: notes };
+    const pages = await notesOf(ctx, args.projectId, args.scope === "page" ? args.pageId : undefined);
+    return { userId, projectTitle: project.title, pages };
+  },
+});
+
+// A live group library item's notes, for someone allowed to quiz the group.
+export const loadItemNotes = internalQuery({
+  args: { itemId: v.id("groupItems") },
+  handler: async (ctx, args) => {
+    const item = await ctx.db.get(args.itemId);
+    if (!item || item.status !== "approved") throw new ConvexError("Item not found");
+    await requireGroupPermission(ctx, item.groupId, "createQuiz");
+    return {
+      groupId: item.groupId,
+      snapshotProjectId: item.snapshotProjectId,
+      title: item.title,
+      pages: await notesOf(ctx, item.snapshotProjectId),
+    };
   },
 });
 
@@ -205,6 +231,51 @@ function normalize(
   return { ...base, type: "short", answer: q.answer.trim() };
 }
 
+type QuizOptions = {
+  count: number;
+  types: ("mcq" | "truefalse" | "short")[];
+  difficulty: "easy" | "medium" | "hard";
+  focusTopics?: string[];
+};
+
+// Questions covering every page, written in batches that fit the model's
+// per-minute token limit, with topics and source pages checked.
+async function writeQuestions(pages: NotePage[], args: QuizOptions): Promise<QuizQuestion[]> {
+  const count = Math.round(Math.min(20, Math.max(5, args.count)));
+  const types = [...new Set(args.types)];
+  if (types.length === 0) throw new ConvexError("Pick at least one question type");
+  const pageByNumber = new Map(pages.map((p) => [p.number, p.pageId]));
+  const allowed = new Set<string>(types);
+  const batches = batchPages(pages);
+  const perBatch = splitCount(count, batches);
+
+  const questions: QuizQuestion[] = [];
+  for (let i = 0; i < batches.length; i++) {
+    const want = perBatch[i];
+    const out = await withTextModel(async ({ model, providerOptions }) => {
+      const r = await generateText({
+        model,
+        providerOptions,
+        output: Output.object({ schema: z.object({ questions: z.array(questionSchema) }) }),
+        system: quizPrompt({ count: want, types, difficulty: args.difficulty, focusTopics: args.focusTopics }),
+        prompt: formatNotes(batches[i]),
+      });
+      return r.output.questions;
+    });
+    const seen = new Set(questions.map((q) => q.question.toLowerCase()));
+    for (const raw of out) {
+      const q = normalize(raw, allowed, pageByNumber);
+      if (q && !seen.has(q.question.toLowerCase())) {
+        seen.add(q.question.toLowerCase());
+        questions.push(q);
+      }
+      if (questions.length >= perBatch.slice(0, i + 1).reduce((a, b) => a + b, 0)) break;
+    }
+  }
+  if (questions.length === 0) throw new ConvexError("Couldn't write questions from these notes. Try another scope.");
+  return questions.slice(0, count);
+}
+
 export const createQuiz = action({
   args: {
     projectId: v.id("projects"),
@@ -216,45 +287,13 @@ export const createQuiz = action({
     focusTopics: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args): Promise<Id<"quizzes">> => {
-    const count = Math.round(Math.min(20, Math.max(5, args.count)));
-    const types = [...new Set(args.types)];
-    if (types.length === 0) throw new ConvexError("Pick at least one question type");
     const { pages, projectTitle } = await ctx.runQuery(internal.generate.loadNotes, {
       projectId: args.projectId,
       scope: args.scope,
       pageId: args.pageId,
     });
     if (pages.length === 0) throw nothingToUse(args.scope);
-    const pageByNumber = new Map(pages.map((p) => [p.number, p.pageId]));
-    const allowed = new Set<string>(types);
-    const batches = batchPages(pages);
-    const perBatch = splitCount(count, batches);
-
-    const questions: QuizQuestion[] = [];
-    for (let i = 0; i < batches.length; i++) {
-      const want = perBatch[i];
-      const out = await withTextModel(async ({ model, providerOptions }) => {
-        const r = await generateText({
-          model,
-          providerOptions,
-          output: Output.object({ schema: z.object({ questions: z.array(questionSchema) }) }),
-          system: quizPrompt({ count: want, types, difficulty: args.difficulty, focusTopics: args.focusTopics }),
-          prompt: formatNotes(batches[i]),
-        });
-        return r.output.questions;
-      });
-      const seen = new Set(questions.map((q) => q.question.toLowerCase()));
-      for (const raw of out) {
-        const q = normalize(raw, allowed, pageByNumber);
-        if (q && !seen.has(q.question.toLowerCase())) {
-          seen.add(q.question.toLowerCase());
-          questions.push(q);
-        }
-        if (questions.length >= perBatch.slice(0, i + 1).reduce((a, b) => a + b, 0)) break;
-      }
-    }
-    if (questions.length === 0) throw new ConvexError("Couldn't write questions from these notes. Try another scope.");
-
+    const questions = await writeQuestions(pages, args);
     const title =
       args.scope === "page"
         ? `Quiz: ${pageLabel(pages[0])}`
@@ -265,7 +304,34 @@ export const createQuiz = action({
       pageIds: pages.map((p) => p.pageId as Id<"pages">),
       difficulty: args.difficulty,
       title,
-      questions: questions.slice(0, count),
+      questions,
+    });
+  },
+});
+
+// A quiz on one library item, shared with the whole group (leaderboard).
+export const createGroupQuiz = action({
+  args: {
+    itemId: v.id("groupItems"),
+    count: v.number(),
+    types: v.array(qType),
+    difficulty: level,
+  },
+  handler: async (ctx, args): Promise<Id<"quizzes">> => {
+    const notes = await ctx.runQuery(internal.generate.loadItemNotes, { itemId: args.itemId });
+    if (notes.pages.length === 0) {
+      throw new ConvexError("The AI is still reading this item. Try again in a minute.");
+    }
+    const questions = await writeQuestions(notes.pages, args);
+    return await ctx.runMutation(internal.generate.saveQuiz, {
+      projectId: notes.snapshotProjectId,
+      groupId: notes.groupId,
+      itemId: args.itemId,
+      scope: "project",
+      pageIds: notes.pages.map((p) => p.pageId as Id<"pages">),
+      difficulty: args.difficulty,
+      title: `Quiz: ${notes.title}`,
+      questions,
     });
   },
 });
@@ -273,6 +339,8 @@ export const createQuiz = action({
 export const saveQuiz = internalMutation({
   args: {
     projectId: v.id("projects"),
+    groupId: v.optional(v.id("groups")),
+    itemId: v.optional(v.id("groupItems")),
     scope,
     pageIds: v.array(v.id("pages")),
     difficulty: level,
@@ -290,6 +358,23 @@ export const saveQuiz = internalMutation({
     ),
   },
   handler: async (ctx, args) => {
+    if (args.groupId) {
+      const { userId } = await requireGroupPermission(ctx, args.groupId, "createQuiz");
+      const item: Doc<"groupItems"> | null = args.itemId ? await ctx.db.get(args.itemId) : null;
+      if (!item || item.groupId !== args.groupId || item.snapshotProjectId !== args.projectId) {
+        throw new ConvexError("Item not found");
+      }
+      const quizId = await ctx.db.insert("quizzes", { ...args, createdBy: userId });
+      await logActivity(ctx, {
+        groupId: args.groupId,
+        actorId: userId,
+        kind: "quiz",
+        detail: args.title,
+        itemId: args.itemId,
+        quizId,
+      });
+      return quizId;
+    }
     const { userId } = await requireProject(ctx, args.projectId);
     return await ctx.db.insert("quizzes", { ...args, createdBy: userId });
   },

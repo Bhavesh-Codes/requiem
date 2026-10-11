@@ -34,12 +34,10 @@ export default defineSchema({
     name: v.string(),
     description: v.string(),
     ownerId: v.id("users"),
+    // public: anyone joins instantly; private: joining needs an admin's
+    // approval (or the invite link)
     visibility: v.union(v.literal("public"), v.literal("private")),
-    joinMode: v.union(
-      v.literal("open"),
-      v.literal("approval"),
-      v.literal("invite"),
-    ),
+    joinMode: v.optional(v.string()), // deprecated: joining follows visibility
     inviteCode: v.string(),
     memberCount: v.number(),
   })
@@ -49,8 +47,15 @@ export default defineSchema({
   groupMembers: defineTable({
     groupId: v.id("groups"),
     userId: v.id("users"),
-    role: v.union(v.literal("owner"), v.literal("curator"), v.literal("member")),
+    role: v.union(
+      v.literal("owner"),
+      v.literal("admin"),
+      v.literal("curator"),
+      v.literal("member"),
+    ),
     status: v.union(v.literal("pending"), v.literal("active")),
+    // a member asking to become a curator
+    curatorRequest: v.optional(v.object({ note: v.string(), at: v.number() })),
   })
     .index("by_group_and_status", ["groupId", "status"])
     .index("by_group_and_user", ["groupId", "userId"])
@@ -59,9 +64,15 @@ export default defineSchema({
   groupItems: defineTable({
     groupId: v.id("groups"),
     snapshotProjectId: v.id("projects"), // frozen copy, read-only
-    sourceProjectId: v.id("projects"), // author's project, for re-publishing
+    // author's project, for re-publishing; unset for files uploaded in the group
+    sourceProjectId: v.optional(v.id("projects")),
     sourceId: v.optional(v.id("sources")), // set when a single PDF was shared
-    kind: v.union(v.literal("notebook"), v.literal("pdf")),
+    kind: v.union(
+      v.literal("notebook"),
+      v.literal("pdf"),
+      v.literal("image"),
+      v.literal("document"),
+    ),
     title: v.string(),
     pageCount: v.number(),
     submittedBy: v.id("users"),
@@ -76,7 +87,8 @@ export default defineSchema({
     publishedAt: v.number(),
   })
     .index("by_group_and_status", ["groupId", "status"])
-    .index("by_source_project", ["sourceProjectId"]),
+    .index("by_source_project", ["sourceProjectId"])
+    .index("by_snapshot", ["snapshotProjectId"]),
 
   groupCollections: defineTable({
     groupId: v.id("groups"),
@@ -96,6 +108,30 @@ export default defineSchema({
     details: v.optional(v.string()),
     status: v.union(v.literal("open"), v.literal("resolved")),
   }).index("by_group_and_status", ["groupId", "status"]),
+
+  // the members' discussion feed
+  groupMessages: defineTable({
+    groupId: v.id("groups"),
+    userId: v.id("users"),
+    body: v.string(),
+    itemId: v.optional(v.id("groupItems")), // a library item it refers to
+  }).index("by_group", ["groupId"]),
+
+  // what happened in the group, newest first
+  groupActivity: defineTable({
+    groupId: v.id("groups"),
+    actorId: v.id("users"),
+    kind: v.union(
+      v.literal("joined"),
+      v.literal("published"),
+      v.literal("quiz"),
+      v.literal("role"),
+    ),
+    detail: v.string(), // item / quiz title, or the new role
+    itemId: v.optional(v.id("groupItems")),
+    quizId: v.optional(v.id("quizzes")),
+    targetUserId: v.optional(v.id("users")),
+  }).index("by_group", ["groupId"]),
 
   // one "ask the group library" conversation per member per group
   groupThreads: defineTable({
@@ -193,7 +229,9 @@ export default defineSchema({
   }).index("by_page_status", ["pageId", "status"]),
 
   quizzes: defineTable({
-    projectId: v.id("projects"),
+    projectId: v.id("projects"), // for a group quiz: the item's snapshot
+    groupId: v.optional(v.id("groups")), // set for quizzes shared with a group
+    itemId: v.optional(v.id("groupItems")),
     createdBy: v.optional(v.id("users")),
     title: v.optional(v.string()),
     scope,
@@ -214,7 +252,9 @@ export default defineSchema({
         sourcePageId: v.optional(v.id("pages")),
       }),
     ),
-  }).index("by_project", ["projectId"]),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_group", ["groupId"]),
 
   quizAttempts: defineTable({
     quizId: v.id("quizzes"),
@@ -233,6 +273,7 @@ export default defineSchema({
     ),
   })
     .index("by_user_quiz", ["userId", "quizId"])
+    .index("by_quiz", ["quizId"])
     .index("by_user_project", ["userId", "projectId"]),
 
   topicStats: defineTable({

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { QuizClient } from "./QuizClient";
+import { QuizClient } from "@/components/quiz/QuizPlayer";
 import { PageLoading } from "@/components/PageLoading";
 
 export default function QuizPage({

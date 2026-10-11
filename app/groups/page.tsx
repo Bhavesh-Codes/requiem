@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import { AuthGate } from "@/components/AuthGate";
-import { ArrowLeft, Plus, Users, Search, KeyRound } from "lucide-react";
+import { ArrowLeft, Plus, Users, Search, KeyRound, Globe, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 function CreateGroupDialog({ onClose }: { onClose: () => void }) {
@@ -22,7 +22,6 @@ function CreateGroupDialog({ onClose }: { onClose: () => void }) {
         name: String(f.get("name") ?? ""),
         description: String(f.get("description") ?? ""),
         visibility: f.get("visibility") as "public" | "private",
-        joinMode: f.get("joinMode") as "open" | "approval" | "invite",
       });
       router.push(`/groups/${id}`);
     } catch (err) {
@@ -39,18 +38,13 @@ function CreateGroupDialog({ onClose }: { onClose: () => void }) {
         <label className="text-xs text-zinc-600 flex flex-col gap-1">
           Visibility
           <select name="visibility" defaultValue="public" className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
-            <option value="public">Public: anyone can find it</option>
-            <option value="private">Private: only people with the invite link</option>
+            <option value="public">Public: anyone can join instantly</option>
+            <option value="private">Private: people ask to join and an admin approves</option>
           </select>
         </label>
-        <label className="text-xs text-zinc-600 flex flex-col gap-1">
-          Who can join
-          <select name="joinMode" defaultValue="approval" className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm">
-            <option value="open">Open: anyone can join</option>
-            <option value="approval">Approval: requests need an owner or curator</option>
-            <option value="invite">Invite-only: invite link or code</option>
-          </select>
-        </label>
+        <p className="text-xs text-zinc-500">
+          Either way, your invite link lets people in directly. You can change this later.
+        </p>
         <div className="flex justify-end gap-2 mt-2">
           <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm border border-zinc-200 hover:bg-zinc-50">Cancel</button>
           <button type="submit" disabled={busy} className="rounded-lg px-3 py-1.5 text-sm bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-50">Create</button>
@@ -67,6 +61,7 @@ function Groups() {
   const discover = useQuery(api.groups.discover, { search });
   const join = useMutation(api.groups.join);
   const joinWithCode = useMutation(api.groups.joinWithCode);
+  const cancelRequest = useMutation(api.groups.cancelJoinRequest);
   const [creating, setCreating] = useState(false);
   const [code, setCode] = useState("");
 
@@ -130,41 +125,48 @@ function Groups() {
             </form>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search public groups" className="rounded-lg border border-zinc-200 pl-8 pr-2 py-1 text-sm" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search groups" className="rounded-lg border border-zinc-200 pl-8 pr-2 py-1 text-sm" />
             </div>
           </div>
           {discover === undefined ? (
             <p className="text-zinc-400 text-sm">Loading…</p>
           ) : discover.length === 0 ? (
-            <p className="text-zinc-500 text-sm">No public groups found.</p>
+            <p className="text-zinc-500 text-sm">No groups found.</p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {discover.map((g) => (
-                <div key={g._id} className="rounded-xl border border-zinc-200 bg-white p-4 flex flex-col">
-                  <span className="font-medium text-zinc-900 truncate">{g.name}</span>
+                <div key={g._id} data-testid="discover-group" className="rounded-xl border border-zinc-200 bg-white p-4 flex flex-col">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-zinc-900 truncate flex-1">{g.name}</span>
+                    <span className="flex items-center gap-1 text-[10px] rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">
+                      {g.visibility === "public" ? <Globe size={10} /> : <Lock size={10} />}
+                      {g.visibility === "public" ? "Public" : "Private"}
+                    </span>
+                  </div>
                   <p className="text-xs text-zinc-500 mt-1 line-clamp-2 flex-1">{g.description || "No description"}</p>
                   <div className="flex items-center gap-2 mt-3">
                     <span className="text-xs text-zinc-400 flex items-center gap-1 flex-1"><Users size={12} /> {g.memberCount}</span>
                     {g.myStatus === "active" ? (
                       <button onClick={() => router.push(`/groups/${g._id}`)} className="text-xs rounded-lg border border-zinc-200 px-2 py-1 hover:bg-zinc-50">Open</button>
                     ) : g.myStatus === "pending" ? (
-                      <span className="text-xs text-zinc-500">Request sent</span>
-                    ) : g.joinMode === "invite" ? (
-                      <span className="text-xs text-zinc-500">Invite only</span>
+                      <span className="text-xs text-zinc-500 flex items-center gap-2">
+                        Request sent
+                        <button onClick={() => void cancelRequest({ groupId: g._id })} className="underline hover:text-zinc-800">Cancel</button>
+                      </span>
                     ) : (
                       <button
                         onClick={async () => {
                           try {
                             const status = await join({ groupId: g._id });
                             if (status === "active") router.push(`/groups/${g._id}`);
-                            else toast.success("Request sent. An owner or curator will review it.");
+                            else toast.success("Request sent. An admin of the group will review it.");
                           } catch (err) {
                             toast.error(err instanceof Error ? err.message : "Couldn't join");
                           }
                         }}
                         className="text-xs rounded-lg bg-zinc-900 text-white px-2 py-1 hover:bg-zinc-700"
                       >
-                        {g.joinMode === "open" ? "Join" : "Request to join"}
+                        {g.visibility === "public" ? "Join" : "Request to join"}
                       </button>
                     )}
                   </div>

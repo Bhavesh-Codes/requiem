@@ -127,7 +127,9 @@ export const indexPage = internalAction({
         .join("\n\n");
 
       // 4. Replace this page's chunks in the project's namespace.
-      if (text) {
+      if (state.isSnapshot) {
+        // group copies are embedded into the group's namespace instead
+      } else if (text) {
         const header = [
           state.title,
           state.sourceName && `(${state.sourceName})`,

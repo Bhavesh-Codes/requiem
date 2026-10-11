@@ -6,10 +6,10 @@ import { geminiEmbedding, embeddingOptions } from "./ai/models";
 import { rag, chunkPageText } from "./rag";
 import { groupNamespace, groupEntryKey } from "./groupItems";
 
-// An approved item's snapshot pages with the text already extracted for
-// them. Members' own projects (forks) are never read here.
+// An approved item's snapshot pages (or just `pageId`) with the text
+// already extracted for them. Members' own projects (forks) are never read.
 export const itemForIndex = internalQuery({
-  args: { itemId: v.id("groupItems") },
+  args: { itemId: v.id("groupItems"), pageId: v.optional(v.id("pages")) },
   handler: async (ctx, args) => {
     const item = await ctx.db.get(args.itemId);
     if (!item || item.status !== "approved") return null;
@@ -21,18 +21,21 @@ export const itemForIndex = internalQuery({
       groupId: item.groupId,
       title: item.title,
       pages: await Promise.all(
-        pages.map(async (p, i) => {
-          const e = await ctx.db
-            .query("pageExtractions")
-            .withIndex("by_page", (q) => q.eq("pageId", p._id))
-            .unique();
-          return {
-            pageId: p._id,
-            number: i + 1,
-            text: e?.status === "done" ? e.text : "",
-            topics: e?.topics ?? [],
-          };
-        }),
+        pages
+          .map((p, i) => ({ p, i }))
+          .filter(({ p }) => !args.pageId || p._id === args.pageId)
+          .map(async ({ p, i }) => {
+            const e = await ctx.db
+              .query("pageExtractions")
+              .withIndex("by_page", (q) => q.eq("pageId", p._id))
+              .unique();
+            return {
+              pageId: p._id,
+              number: i + 1,
+              text: e?.status === "done" ? e.text : "",
+              topics: e?.topics ?? [],
+            };
+          }),
       ),
     };
   },
@@ -40,9 +43,9 @@ export const itemForIndex = internalQuery({
 
 // Embedding calls only: the text comes from existing extractions.
 export const indexItem = internalAction({
-  args: { itemId: v.id("groupItems") },
+  args: { itemId: v.id("groupItems"), pageId: v.optional(v.id("pages")) },
   handler: async (ctx, args) => {
-    const item = await ctx.runQuery(internal.groupIndex.itemForIndex, { itemId: args.itemId });
+    const item = await ctx.runQuery(internal.groupIndex.itemForIndex, args);
     if (!item) return null;
     for (const page of item.pages) {
       if (!page.text.trim()) continue;

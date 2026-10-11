@@ -149,8 +149,11 @@ export const getState = internalQuery({
     if (!page) return null;
     const extraction = await getExtraction(ctx, page._id);
     const source = page.sourceId ? await ctx.db.get(page.sourceId) : null;
+    const project = await ctx.db.get(page.projectId);
     return {
       projectId: page.projectId,
+      // group copies are searched through the group's index, not their own
+      isSnapshot: project?.kind === "snapshot",
       title: page.title,
       background: page.background ?? "blank",
       sourceName: source?.name ?? null,
@@ -209,6 +212,23 @@ export const finish = internalMutation({
       error: undefined,
       jobId: undefined,
     });
+    // A page uploaded into a group: add it to the group's index once its
+    // item is live (approval indexes whatever is ready at that point).
+    const page = await ctx.db.get(args.pageId);
+    const item = page
+      ? await ctx.db
+          .query("groupItems")
+          .withIndex("by_snapshot", (q) => q.eq("snapshotProjectId", page.projectId))
+          .first()
+      : null;
+    if (item?.status === "approved") {
+      await indexPool.enqueueAction(
+        ctx,
+        internal.groupIndex.indexItem,
+        { itemId: item._id, pageId: args.pageId },
+        { retry: true },
+      );
+    }
   },
 });
 

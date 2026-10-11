@@ -8,7 +8,12 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AuthGate } from "@/components/AuthGate";
 import { GroupChat } from "@/components/groups/GroupChat";
+import { AddToLibraryDialog } from "@/components/groups/AddToLibraryDialog";
+import { Discussion, ActivityFeed } from "@/components/groups/Discussion";
+import { GroupQuizzes } from "@/components/groups/GroupQuizzes";
+import { AccessPanel } from "@/components/groups/AccessPanel";
 import { PromptDialog } from "@/components/PromptDialog";
+import { GroupRole, ROLE_LABEL, can } from "@/convex/lib/groupRoles";
 import {
   ArrowLeft,
   Pin,
@@ -18,14 +23,18 @@ import {
   Flag,
   Trash2,
   FolderPlus,
-  Copy,
   RefreshCw,
   Users,
+  Plus,
+  Globe,
+  Lock,
 } from "lucide-react";
 import { toast } from "sonner";
 
-type Tab = "library" | "members" | "pending" | "settings";
-type Role = "owner" | "curator" | "member";
+type Tab = "library" | "discussion" | "quizzes" | "members" | "review" | "access" | "settings";
+type Role = GroupRole;
+
+const KIND_LABEL = { notebook: "Notebook", pdf: "PDF", image: "Photos", document: "Document" } as const;
 
 function errText(err: unknown) {
   if (err && typeof err === "object" && "data" in err && typeof err.data === "string") return err.data;
@@ -81,7 +90,8 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
   const deleteCollection = useMutation(api.groupItems.deleteCollection);
   const [reporting, setReporting] = useState<Id<"groupItems"> | null>(null);
   const [newCollection, setNewCollection] = useState(false);
-  const canCurate = role !== "member";
+  const [adding, setAdding] = useState(false);
+  const canCurate = can(role, "moderate");
   if (!lib) return <p className="text-sm text-zinc-400">Loading library…</p>;
 
   const sorted = [...lib.items].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.publishedAt - a.publishedAt);
@@ -97,11 +107,16 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
           Waiting for review: {lib.myPending.map((i) => i.title).join(", ")}
         </div>
       )}
-      {canCurate && (
-        <button onClick={() => setNewCollection(true)} className="self-start flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50">
-          <FolderPlus size={14} /> New collection
+      <div className="flex items-center gap-2">
+        <button onClick={() => setAdding(true)} className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm text-white hover:bg-zinc-700">
+          <Plus size={14} /> Add to library
         </button>
-      )}
+        {canCurate && (
+          <button onClick={() => setNewCollection(true)} className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50">
+            <FolderPlus size={14} /> New collection
+          </button>
+        )}
+      </div>
       {sections.map((s) => (
         <section key={s.id ?? "none"}>
           <div className="flex items-center gap-2 mb-2">
@@ -123,7 +138,7 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
                     <div className="min-w-0 flex-1">
                       <div className="font-medium text-zinc-900 truncate">{item.title}</div>
                       <div className="text-xs text-zinc-500">
-                        {item.kind === "pdf" ? "PDF" : "Notebook"} · {item.pageCount} page{item.pageCount === 1 ? "" : "s"} · by {item.authorName}
+                        {KIND_LABEL[item.kind]} · {item.pageCount} page{item.pageCount === 1 ? "" : "s"} · by {item.authorName}
                       </div>
                     </div>
                   </div>
@@ -183,6 +198,7 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
         </section>
       ))}
       {reporting && <ReportDialog itemId={reporting} onClose={() => setReporting(null)} />}
+      {adding && <AddToLibraryDialog groupId={groupId} canPublish={can(role, "publish")} onClose={() => setAdding(false)} />}
       {newCollection && (
         <PromptDialog
           title="New collection"
@@ -203,13 +219,13 @@ function Library({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
   );
 }
 
-function Members({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
+function Members({ groupId, role, curatorRequest }: { groupId: Id<"groups">; role: Role; curatorRequest: { note: string; at: number } | null }) {
   const router = useRouter();
   const members = useQuery(api.groups.listMembers, { groupId });
-  const setRole = useMutation(api.groups.setRole);
-  const removeMember = useMutation(api.groups.removeMember);
-  const transfer = useMutation(api.groups.transferOwnership);
   const leave = useMutation(api.groups.leave);
+  const requestCurator = useMutation(api.groups.requestCurator);
+  const cancelRequest = useMutation(api.groups.cancelCuratorRequest);
+  const [asking, setAsking] = useState(false);
   if (!members) return <p className="text-sm text-zinc-400">Loading members…</p>;
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -220,51 +236,63 @@ function Members({ groupId, role }: { groupId: Id<"groups">; role: Role }) {
     }
   };
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 max-w-2xl">
+      {role === "member" && (
+        <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900 flex items-center gap-3">
+          {curatorRequest ? (
+            <>
+              <span className="flex-1">You asked to become a curator. An admin will look at it.</span>
+              <button onClick={() => void run(() => cancelRequest({ groupId }), "Request withdrawn")} className="text-xs underline">Withdraw</button>
+            </>
+          ) : (
+            <>
+              <span className="flex-1">Curators add material without waiting for review and help organise the library.</span>
+              <button onClick={() => setAsking(true)} className="rounded-lg bg-violet-600 text-white px-3 py-1.5 text-xs hover:bg-violet-700">Request curator role</button>
+            </>
+          )}
+        </div>
+      )}
       <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
         {members.map((m) => (
           <li key={m.userId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
             <span className="flex-1 truncate">{m.name}{m.isMe && <span className="text-zinc-400"> (you)</span>}</span>
-            <span className="text-xs rounded-full bg-zinc-100 px-2 py-0.5 capitalize text-zinc-600">{m.role}</span>
-            {role === "owner" && !m.isMe && m.role !== "owner" && (
-              <>
-                <button onClick={() => run(() => setRole({ groupId, userId: m.userId, role: m.role === "curator" ? "member" : "curator" }), "Role updated")} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">
-                  {m.role === "curator" ? "Revoke curator" : "Make curator"}
-                </button>
-                <button onClick={() => confirm(`Make ${m.name} the owner? You'll become a curator.`) && run(() => transfer({ groupId, userId: m.userId }), "Ownership transferred")} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">
-                  Make owner
-                </button>
-              </>
-            )}
-            {!m.isMe && m.role !== "owner" && (role === "owner" || (role === "curator" && m.role === "member")) && (
-              <button onClick={() => confirm(`Remove ${m.name} from the group?`) && run(() => removeMember({ groupId, userId: m.userId }), "Member removed")} className="text-xs rounded-md px-2 py-1 text-zinc-400 hover:text-red-600 hover:bg-red-50">
-                Remove
-              </button>
-            )}
+            <span className="text-xs rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600">{ROLE_LABEL[m.role]}</span>
           </li>
         ))}
       </ul>
-      {role !== "owner" && (
+      {can(role, "manageMembers") && <p className="text-xs text-zinc-500">Change roles and handle requests on the Roles &amp; access tab.</p>}
+      {role !== "owner" ? (
         <button
           onClick={() => confirm("Leave this group?") && run(async () => { await leave({ groupId }); router.push("/groups"); }, "You left the group")}
           className="self-start text-sm text-red-600 hover:underline"
         >
           Leave group
         </button>
+      ) : (
+        <p className="text-xs text-zinc-500">To leave, first make another member the owner.</p>
       )}
-      {role === "owner" && <p className="text-xs text-zinc-500">To leave, first make another member the owner.</p>}
+      {asking && (
+        <PromptDialog
+          title="Ask to become a curator"
+          placeholder="Why? e.g. I'm the class rep and have the lecture slides"
+          confirmLabel="Send request"
+          onConfirm={async (note) => {
+            setAsking(false);
+            await run(() => requestCurator({ groupId, note }), "Request sent to the admins");
+          }}
+          onCancel={() => setAsking(false)}
+        />
+      )}
     </div>
   );
 }
 
-function Pending({ groupId }: { groupId: Id<"groups"> }) {
+function Review({ groupId }: { groupId: Id<"groups"> }) {
   const pending = useQuery(api.groupItems.listPending, { groupId });
-  const joins = useQuery(api.groups.listJoinRequests, { groupId });
   const review = useMutation(api.groupItems.review);
-  const respond = useMutation(api.groups.respondToJoin);
   const resolve = useMutation(api.groupItems.resolveReport);
-  if (!pending || !joins) return <p className="text-sm text-zinc-400">Loading…</p>;
-  const empty = pending.items.length + joins.length + pending.reports.length === 0;
+  if (!pending) return <p className="text-sm text-zinc-400">Loading…</p>;
+  const empty = pending.items.length + pending.reports.length === 0;
   return (
     <div className="flex flex-col gap-6">
       {empty && <p className="text-sm text-zinc-500">Nothing waiting for review.</p>}
@@ -278,20 +306,6 @@ function Pending({ groupId }: { groupId: Id<"groups"> }) {
                 <Link href={`/groups/${groupId}/items/${i._id}`} className="text-xs rounded-md border border-zinc-200 px-2 py-1 hover:bg-zinc-50">Preview</Link>
                 <button onClick={() => void review({ itemId: i._id, approve: true })} className="text-xs rounded-md bg-emerald-600 text-white px-2 py-1">Approve</button>
                 <button onClick={() => void review({ itemId: i._id, approve: false })} className="text-xs rounded-md border border-zinc-200 px-2 py-1 text-red-600">Reject</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {joins.length > 0 && (
-        <section>
-          <h3 className="text-sm font-semibold text-zinc-700 mb-2">Join requests</h3>
-          <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100">
-            {joins.map((j) => (
-              <li key={j.userId} className="flex items-center gap-2 px-4 py-2.5 text-sm">
-                <span className="flex-1 truncate">{j.name}</span>
-                <button onClick={() => void respond({ groupId, userId: j.userId, approve: true })} className="text-xs rounded-md bg-emerald-600 text-white px-2 py-1">Approve</button>
-                <button onClick={() => void respond({ groupId, userId: j.userId, approve: false })} className="text-xs rounded-md border border-zinc-200 px-2 py-1 text-red-600">Decline</button>
               </li>
             ))}
           </ul>
@@ -320,12 +334,11 @@ function Pending({ groupId }: { groupId: Id<"groups"> }) {
   );
 }
 
-function Settings({ group }: { group: { _id: Id<"groups">; name: string; description: string; visibility: "public" | "private"; joinMode: "open" | "approval" | "invite"; inviteCode: string | null } }) {
+function Settings({ group }: { group: { _id: Id<"groups">; name: string; description: string; visibility: "public" | "private" } }) {
   const router = useRouter();
   const update = useMutation(api.groups.updateSettings);
   const regenerate = useMutation(api.groups.regenerateInvite);
   const del = useMutation(api.groups.deleteGroup);
-  const link = typeof window !== "undefined" && group.inviteCode ? `${window.location.origin}/join/${group.inviteCode}` : "";
   return (
     <div className="flex flex-col gap-6 max-w-lg">
       <form
@@ -339,7 +352,6 @@ function Settings({ group }: { group: { _id: Id<"groups">; name: string; descrip
               name: String(f.get("name")),
               description: String(f.get("description")),
               visibility: f.get("visibility") as "public" | "private",
-              joinMode: f.get("joinMode") as "open" | "approval" | "invite",
             });
             toast.success("Settings saved");
           } catch (err) {
@@ -349,25 +361,25 @@ function Settings({ group }: { group: { _id: Id<"groups">; name: string; descrip
       >
         <input name="name" defaultValue={group.name} className="rounded-lg border border-zinc-300 px-3 py-2 text-sm" aria-label="Group name" />
         <textarea name="description" defaultValue={group.description} rows={2} className="rounded-lg border border-zinc-300 px-3 py-2 text-sm resize-none" aria-label="Description" />
-        <select name="visibility" defaultValue={group.visibility} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm" aria-label="Visibility">
-          <option value="public">Public</option>
-          <option value="private">Private</option>
-        </select>
-        <select name="joinMode" defaultValue={group.joinMode} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm" aria-label="Join mode">
-          <option value="open">Open</option>
-          <option value="approval">Approval required</option>
-          <option value="invite">Invite-only</option>
-        </select>
+        <label className="text-xs text-zinc-600 flex flex-col gap-1">
+          Visibility
+          <select name="visibility" defaultValue={group.visibility} className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm" aria-label="Visibility">
+            <option value="public">Public: anyone can join instantly</option>
+            <option value="private">Private: joining needs an admin&apos;s approval</option>
+          </select>
+        </label>
+        <p className="text-xs text-zinc-500">Making a private group public lets in everyone who is waiting.</p>
         <button className="self-start rounded-lg bg-zinc-900 text-white px-3 py-1.5 text-sm">Save</button>
       </form>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold text-zinc-700">Invite link</h3>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs" data-testid="invite-link">{link}</code>
-          <button onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Copied"))} className="rounded-md border border-zinc-200 p-1.5" aria-label="Copy invite link"><Copy size={13} /></button>
-          <button onClick={() => void regenerate({ groupId: group._id })} className="rounded-md border border-zinc-200 p-1.5" aria-label="New invite link" title="Make a new link (the old one stops working)"><RefreshCw size={13} /></button>
-        </div>
-        <p className="text-xs text-zinc-500">Code: {group.inviteCode}. Anyone with the link joins directly.</p>
+        <p className="text-xs text-zinc-500">The link is on the Roles &amp; access tab. Resetting it stops the old link from working.</p>
+        <button
+          onClick={() => void regenerate({ groupId: group._id }).then(() => toast.success("New invite link created"))}
+          className="self-start flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50"
+        >
+          <RefreshCw size={13} /> Reset invite link
+        </button>
       </section>
       <section>
         <button
@@ -391,11 +403,16 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
   const [tab, setTab] = useState<Tab>("library");
   if (group === undefined) return <div className="min-h-screen flex items-center justify-center text-zinc-400">Loading group…</div>;
   const role = group.myRole;
+  const items = lib?.items ?? [];
+  const count = (n: number) => (n ? ` (${n})` : "");
   const tabs: [Tab, string][] = [
     ["library", "Library"],
+    ["discussion", "Discussion"],
+    ["quizzes", "Quizzes"],
     ["members", "Members"],
-    ...(role !== "member" ? ([["pending", `Pending${group.pendingCount ? ` (${group.pendingCount})` : ""}`]] as [Tab, string][]) : []),
-    ...(role === "owner" ? ([["settings", "Settings"]] as [Tab, string][]) : []),
+    ...(can(role, "moderate") ? ([["review", `Review${count(group.reviewCount)}`]] as [Tab, string][]) : []),
+    ...(can(role, "manageMembers") ? ([["access", `Roles & access${count(group.requestCount)}`]] as [Tab, string][]) : []),
+    ...(can(role, "settings") ? ([["settings", "Settings"]] as [Tab, string][]) : []),
   ];
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -403,12 +420,19 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
         <Link href="/groups" className="text-zinc-400 hover:text-zinc-900" aria-label="Back to groups"><ArrowLeft size={18} /></Link>
         <div className="min-w-0 flex-1">
           <h1 className="text-lg font-semibold text-zinc-900 truncate">{group.name}</h1>
-          <p className="text-xs text-zinc-500 flex items-center gap-1"><Users size={12} /> {group.memberCount} · you are {role === "owner" ? "the owner" : `a ${role}`}</p>
+          <p className="text-xs text-zinc-500 flex items-center gap-1.5">
+            {group.visibility === "public" ? <Globe size={12} /> : <Lock size={12} />}
+            {group.visibility === "public" ? "Public" : "Private"}
+            <span>·</span>
+            <Users size={12} /> {group.memberCount}
+            <span>·</span>
+            you are {role === "owner" ? "the owner" : role === "admin" ? "an admin" : `a ${role}`}
+          </p>
         </div>
       </header>
-      <nav className="bg-white border-b border-zinc-200 px-6 flex gap-4" role="tablist">
+      <nav className="bg-white border-b border-zinc-200 px-6 flex gap-4 overflow-x-auto" role="tablist">
         {tabs.map(([key, label]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`py-2.5 text-sm border-b-2 ${tab === key ? "border-zinc-900 text-zinc-900 font-medium" : "border-transparent text-zinc-500 hover:text-zinc-800"}`}>
+          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`py-2.5 text-sm whitespace-nowrap border-b-2 ${tab === key ? "border-zinc-900 text-zinc-900 font-medium" : "border-transparent text-zinc-500 hover:text-zinc-800"}`}>
             {label}
           </button>
         ))}
@@ -417,12 +441,22 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
         {tab === "library" && (
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
             <Library groupId={groupId} role={role} />
-            <GroupChat groupId={groupId} items={lib?.items ?? []} />
+            <GroupChat groupId={groupId} items={items} />
           </div>
         )}
-        {tab === "members" && <Members groupId={groupId} role={role} />}
-        {tab === "pending" && role !== "member" && <Pending groupId={groupId} />}
-        {tab === "settings" && role === "owner" && <Settings group={group} />}
+        {tab === "discussion" && (
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
+            <Discussion groupId={groupId} items={items} />
+            <ActivityFeed groupId={groupId} />
+          </div>
+        )}
+        {tab === "quizzes" && <GroupQuizzes groupId={groupId} canCreate={can(role, "createQuiz")} items={items} />}
+        {tab === "members" && <Members groupId={groupId} role={role} curatorRequest={group.myCuratorRequest} />}
+        {tab === "review" && can(role, "moderate") && <Review groupId={groupId} />}
+        {tab === "access" && can(role, "manageMembers") && (
+          <AccessPanel groupId={groupId} myRole={role} visibility={group.visibility} inviteCode={group.inviteCode} />
+        )}
+        {tab === "settings" && can(role, "settings") && <Settings group={group} />}
       </main>
     </div>
   );

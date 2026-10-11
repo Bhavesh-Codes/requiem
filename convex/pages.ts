@@ -1,4 +1,4 @@
-import { query, mutation, QueryCtx } from "./_generated/server";
+import { query, mutation, MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { A4, emptyPage, pageHashes, pageHeightUnits } from "./lib/pageData";
@@ -236,6 +236,55 @@ export const save = mutation({
 
 // Inserts text (e.g. an AI summary) as new page(s) of typed text after
 // `afterPageId`, splitting across pages when it doesn't fit on one.
+// Typed text laid out on A4 pages (one text box each), placed between the
+// `before` and `after` order keys. Used for "insert summary as a page" and
+// for text files uploaded to a group.
+export async function insertTextPages(
+  ctx: MutationCtx,
+  projectId: Id<"projects">,
+  title: string,
+  markdown: string,
+  before: string | null,
+  after: string | null,
+) {
+  const fontSize = 20;
+  const box = { x: 60, y: 70, w: 880 };
+  const maxHeight = pageHeightUnits(A4.width, A4.height) - 140;
+  const chunks = paginateText(markdownToPlain(markdown), box.w, fontSize, maxHeight);
+  const orders = generateNKeysBetween(before, after, chunks.length);
+  const ids: Id<"pages">[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const data = {
+      v: 2 as const,
+      strokes: [],
+      texts: [
+        {
+          id: `t_ai_${Date.now().toString(36)}_${i}`,
+          ...box,
+          h: estimateTextHeight(chunks[i], box.w, fontSize),
+          content: chunks[i],
+          fontSize,
+          color: "#1d1d1f",
+        },
+      ],
+    };
+    ids.push(
+      await ctx.db.insert("pages", {
+        projectId,
+        title: chunks.length > 1 ? `${title} (${i + 1}/${chunks.length})` : title,
+        order: orders[i],
+        data,
+        background: "blank",
+        width: A4.width,
+        height: A4.height,
+        ...pageHashes(data, "blank"),
+        updatedAt: Date.now(),
+      }),
+    );
+  }
+  return ids;
+}
+
 export const createFromText = mutation({
   args: {
     projectId: v.id("projects"),
@@ -252,44 +301,9 @@ export const createFromText = mutation({
     const at = args.afterPageId ? pages.findIndex((p) => p._id === args.afterPageId) : -1;
     const before = at >= 0 ? pages[at].order : (pages[pages.length - 1]?.order ?? null);
     const after = at >= 0 ? (pages[at + 1]?.order ?? null) : null;
-
-    const fontSize = 20;
-    const box = { x: 60, y: 70, w: 880 };
-    const maxHeight = pageHeightUnits(A4.width, A4.height) - 140;
-    const chunks = paginateText(markdownToPlain(args.markdown), box.w, fontSize, maxHeight);
-    const orders = generateNKeysBetween(before, after, chunks.length);
-    const ids: Id<"pages">[] = [];
-    for (let i = 0; i < chunks.length; i++) {
-      const data = {
-        v: 2 as const,
-        strokes: [],
-        texts: [
-          {
-            id: `t_ai_${Date.now().toString(36)}_${i}`,
-            ...box,
-            h: estimateTextHeight(chunks[i], box.w, fontSize),
-            content: chunks[i],
-            fontSize,
-            color: "#1d1d1f",
-          },
-        ],
-      };
-      ids.push(
-        await ctx.db.insert("pages", {
-          projectId: args.projectId,
-          title: chunks.length > 1 ? `${args.title} (${i + 1}/${chunks.length})` : args.title,
-          order: orders[i],
-          data,
-          background: "blank",
-          width: A4.width,
-          height: A4.height,
-          ...pageHashes(data, "blank"),
-          updatedAt: Date.now(),
-        }),
-      );
-    }
+    const ids = await insertTextPages(ctx, args.projectId, args.title, args.markdown, before, after);
     await ctx.db.patch("projects", project._id, {
-      pageCount: project.pageCount + chunks.length,
+      pageCount: project.pageCount + ids.length,
       updatedAt: Date.now(),
     });
     return ids;

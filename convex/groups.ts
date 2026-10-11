@@ -1,11 +1,18 @@
 import { query, mutation, MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { Id } from "./_generated/dataModel";
-import { requireUser, requireGroupRole, roleAtLeast } from "./helpers";
+import { Doc, Id } from "./_generated/dataModel";
+import { requireUser, requireGroupPermission, userLabel, logActivity } from "./helpers";
 import { removeItemCompletely } from "./groupItems";
+import {
+  GroupRole,
+  ROLE_RANK,
+  assignableRoles,
+  can,
+  canRemove,
+} from "./lib/groupRoles";
 
 const visibility = v.union(v.literal("public"), v.literal("private"));
-const joinMode = v.union(v.literal("open"), v.literal("approval"), v.literal("invite"));
+const assignable = v.union(v.literal("admin"), v.literal("curator"), v.literal("member"));
 
 function newInviteCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -14,10 +21,6 @@ function newInviteCode() {
   return code;
 }
 
-async function userLabel(ctx: QueryCtx, userId: Id<"users">) {
-  const user = await ctx.db.get(userId);
-  return user?.name ?? user?.email ?? "Unknown user";
-}
 
 async function membershipOf(ctx: QueryCtx, groupId: Id<"groups">, userId: Id<"users">) {
   return await ctx.db
@@ -25,6 +28,7 @@ async function membershipOf(ctx: QueryCtx, groupId: Id<"groups">, userId: Id<"us
     .withIndex("by_group_and_user", (q) => q.eq("groupId", groupId).eq("userId", userId))
     .unique();
 }
+
 
 async function addActiveMember(
   ctx: MutationCtx,
@@ -36,6 +40,7 @@ async function addActiveMember(
   else await ctx.db.insert("groupMembers", { groupId, userId, role: "member", status: "active" });
   const group = await ctx.db.get(groupId);
   if (group) await ctx.db.patch("groups", groupId, { memberCount: group.memberCount + 1 });
+  await logActivity(ctx, { groupId, actorId: userId, kind: "joined", detail: "" });
 }
 
 export const create = mutation({
@@ -43,7 +48,6 @@ export const create = mutation({
     name: v.string(),
     description: v.string(),
     visibility,
-    joinMode,
   },
   handler: async (ctx, args) => {
     const userId = await requireUser(ctx);
@@ -54,7 +58,6 @@ export const create = mutation({
       description: args.description.trim().slice(0, 500),
       ownerId: userId,
       visibility: args.visibility,
-      joinMode: args.joinMode,
       inviteCode: newInviteCode(),
       memberCount: 1,
     });
@@ -92,23 +95,28 @@ export const listMine = query({
   },
 });
 
-// Public groups anyone signed in can find.
+// Every group can be found. Public ones are joined in one click; private
+// ones show only their name and description until an admin lets you in.
 export const discover = query({
   args: { search: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const userId = await requireUser(ctx);
-    const groups = await ctx.db
-      .query("groups")
-      .withIndex("by_visibility", (q) => q.eq("visibility", "public"))
-      .take(100);
+    const [publicGroups, privateGroups] = await Promise.all(
+      (["public", "private"] as const).map((vis) =>
+        ctx.db
+          .query("groups")
+          .withIndex("by_visibility", (q) => q.eq("visibility", vis))
+          .take(100),
+      ),
+    );
     const term = args.search?.trim().toLowerCase() ?? "";
-    const filtered = groups.filter(
+    const filtered = [...publicGroups, ...privateGroups].filter(
       (g) =>
         !term ||
         g.name.toLowerCase().includes(term) ||
         g.description.toLowerCase().includes(term),
     );
-    return Promise.all(
+    const rows = await Promise.all(
       filtered.map(async (g) => {
         const m = await membershipOf(ctx, g._id, userId);
         return {
@@ -116,15 +124,16 @@ export const discover = query({
           name: g.name,
           description: g.description,
           memberCount: g.memberCount,
-          joinMode: g.joinMode,
+          visibility: g.visibility,
           myStatus: m?.status ?? null,
         };
       }),
     );
+    return rows.sort((a, b) => b.memberCount - a.memberCount);
   },
 });
 
-// Basic info for the join page (public groups, or anyone holding the code).
+// Basic info for the join page.
 export const preview = query({
   args: { groupId: v.optional(v.id("groups")), inviteCode: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -138,14 +147,13 @@ export const preview = query({
         ? await ctx.db.get(args.groupId)
         : null;
     if (!group) return null;
-    if (!args.inviteCode && group.visibility !== "public") return null;
     const m = await membershipOf(ctx, group._id, userId);
     return {
       _id: group._id,
       name: group.name,
       description: group.description,
       memberCount: group.memberCount,
-      joinMode: group.joinMode,
+      visibility: group.visibility,
       myStatus: m?.status ?? null,
     };
   },
@@ -155,17 +163,13 @@ export const preview = query({
 export const get = query({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    const { group, membership } = await requireGroupRole(ctx, args.groupId, "member");
-    const isCurator = roleAtLeast(membership.role, "curator");
-    let pending = 0;
-    if (isCurator) {
-      const [items, joins, reports] = await Promise.all([
+    const { group, membership } = await requireGroupPermission(ctx, args.groupId, "view");
+    let reviewCount = 0;
+    let requestCount = 0;
+    if (can(membership.role, "moderate")) {
+      const [items, reports] = await Promise.all([
         ctx.db
           .query("groupItems")
-          .withIndex("by_group_and_status", (q) => q.eq("groupId", group._id).eq("status", "pending"))
-          .take(100),
-        ctx.db
-          .query("groupMembers")
           .withIndex("by_group_and_status", (q) => q.eq("groupId", group._id).eq("status", "pending"))
           .take(100),
         ctx.db
@@ -173,28 +177,45 @@ export const get = query({
           .withIndex("by_group_and_status", (q) => q.eq("groupId", group._id).eq("status", "open"))
           .take(100),
       ]);
-      pending = items.length + joins.length + reports.length;
+      reviewCount = items.length + reports.length;
+    }
+    if (can(membership.role, "manageMembers")) {
+      const [joins, active] = await Promise.all(
+        (["pending", "active"] as const).map((status) =>
+          ctx.db
+            .query("groupMembers")
+            .withIndex("by_group_and_status", (q) => q.eq("groupId", group._id).eq("status", status))
+            .take(1000),
+        ),
+      );
+      requestCount = joins.length + active.filter((m) => m.curatorRequest).length;
     }
     return {
-      ...group,
-      // only the owner sees the invite code
-      inviteCode: membership.role === "owner" ? group.inviteCode : null,
+      _id: group._id,
+      name: group.name,
+      description: group.description,
+      visibility: group.visibility,
+      memberCount: group.memberCount,
+      // admins share the invite link; only the owner can reset it
+      inviteCode: can(membership.role, "manageMembers") ? group.inviteCode : null,
       myRole: membership.role,
-      pendingCount: pending,
+      myCuratorRequest: membership.curatorRequest ?? null,
+      reviewCount,
+      requestCount,
     };
   },
 });
 
+// Public: in immediately. Private: a request an admin approves.
 export const join = mutation({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
     const userId = await requireUser(ctx);
     const group = await ctx.db.get(args.groupId);
-    if (!group || group.visibility !== "public") throw new ConvexError("Group not found");
+    if (!group) throw new ConvexError("Group not found");
     const existing = await membershipOf(ctx, group._id, userId);
     if (existing?.status === "active") return "active";
-    if (group.joinMode === "invite") throw new ConvexError("This group is invite-only");
-    if (group.joinMode === "approval") {
+    if (group.visibility === "private") {
       if (!existing) {
         await ctx.db.insert("groupMembers", {
           groupId: group._id,
@@ -210,7 +231,16 @@ export const join = mutation({
   },
 });
 
-// An invite link/code always admits directly, whatever the join mode.
+export const cancelJoinRequest = mutation({
+  args: { groupId: v.id("groups") },
+  handler: async (ctx, args) => {
+    const userId = await requireUser(ctx);
+    const m = await membershipOf(ctx, args.groupId, userId);
+    if (m?.status === "pending") await ctx.db.delete("groupMembers", m._id);
+  },
+});
+
+// An invite link comes from an admin, so it admits directly.
 export const joinWithCode = mutation({
   args: { inviteCode: v.string() },
   handler: async (ctx, args) => {
@@ -229,7 +259,7 @@ export const joinWithCode = mutation({
 export const leave = mutation({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    const { group, membership } = await requireGroupRole(ctx, args.groupId, "member");
+    const { group, membership } = await requireGroupPermission(ctx, args.groupId, "view");
     if (membership.role === "owner") {
       throw new ConvexError("Transfer ownership to another member before leaving");
     }
@@ -241,42 +271,67 @@ export const leave = mutation({
 export const listMembers = query({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    const { membership } = await requireGroupRole(ctx, args.groupId, "member");
+    const { membership } = await requireGroupPermission(ctx, args.groupId, "view");
     const active = await ctx.db
       .query("groupMembers")
       .withIndex("by_group_and_status", (q) => q.eq("groupId", args.groupId).eq("status", "active"))
       .take(500);
-    const rank = { owner: 0, curator: 1, member: 2 };
     const rows = await Promise.all(
       active.map(async (m) => ({
         userId: m.userId,
         role: m.role,
         name: await userLabel(ctx, m.userId),
         isMe: m.userId === membership.userId,
+        // what I may do to this person (empty for myself)
+        assignable: m.userId === membership.userId ? [] : assignableRoles(membership.role, m.role),
+        removable: m.userId !== membership.userId && canRemove(membership.role, m.role),
       })),
     );
-    return rows.sort((a, b) => rank[a.role] - rank[b.role] || a.name.localeCompare(b.name));
+    return rows.sort(
+      (a, b) => ROLE_RANK[b.role] - ROLE_RANK[a.role] || a.name.localeCompare(b.name),
+    );
   },
 });
 
-export const listJoinRequests = query({
+// Join requests (private groups) and curator requests, for admins.
+export const listRequests = query({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "curator");
-    const pending = await ctx.db
-      .query("groupMembers")
-      .withIndex("by_group_and_status", (q) => q.eq("groupId", args.groupId).eq("status", "pending"))
-      .take(200);
-    return Promise.all(
-      pending.map(async (m) => ({ userId: m.userId, name: await userLabel(ctx, m.userId) })),
+    await requireGroupPermission(ctx, args.groupId, "manageMembers");
+    const [pending, active] = await Promise.all(
+      (["pending", "active"] as const).map((status) =>
+        ctx.db
+          .query("groupMembers")
+          .withIndex("by_group_and_status", (q) => q.eq("groupId", args.groupId).eq("status", status))
+          .take(1000),
+      ),
     );
+    return {
+      joins: await Promise.all(
+        pending.map(async (m) => ({
+          userId: m.userId,
+          name: await userLabel(ctx, m.userId),
+          at: m._creationTime,
+        })),
+      ),
+      curators: await Promise.all(
+        active
+          .filter((m) => m.curatorRequest)
+          .map(async (m) => ({
+            userId: m.userId,
+            name: await userLabel(ctx, m.userId),
+            note: m.curatorRequest!.note,
+            at: m.curatorRequest!.at,
+          })),
+      ),
+    };
   },
 });
 
 export const respondToJoin = mutation({
   args: { groupId: v.id("groups"), userId: v.id("users"), approve: v.boolean() },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "curator");
+    await requireGroupPermission(ctx, args.groupId, "manageMembers");
     const m = await membershipOf(ctx, args.groupId, args.userId);
     if (!m || m.status !== "pending") throw new ConvexError("No pending request");
     if (args.approve) await addActiveMember(ctx, args.groupId, args.userId, m);
@@ -284,48 +339,104 @@ export const respondToJoin = mutation({
   },
 });
 
-// Owner: remove anyone but themselves. Curator: remove members only.
+// A member asks to publish without review.
+export const requestCurator = mutation({
+  args: { groupId: v.id("groups"), note: v.string() },
+  handler: async (ctx, args) => {
+    const { membership } = await requireGroupPermission(ctx, args.groupId, "view");
+    if (membership.role !== "member") throw new ConvexError("You can already publish without review");
+    await ctx.db.patch("groupMembers", membership._id, {
+      curatorRequest: { note: args.note.trim().slice(0, 500), at: Date.now() },
+    });
+  },
+});
+
+export const cancelCuratorRequest = mutation({
+  args: { groupId: v.id("groups") },
+  handler: async (ctx, args) => {
+    const { membership } = await requireGroupPermission(ctx, args.groupId, "view");
+    await ctx.db.patch("groupMembers", membership._id, { curatorRequest: undefined });
+  },
+});
+
+export const respondToCurator = mutation({
+  args: { groupId: v.id("groups"), userId: v.id("users"), approve: v.boolean() },
+  handler: async (ctx, args) => {
+    const { userId } = await requireGroupPermission(ctx, args.groupId, "manageMembers");
+    const m = await membershipOf(ctx, args.groupId, args.userId);
+    if (!m || m.status !== "active" || !m.curatorRequest) throw new ConvexError("No pending request");
+    if (args.approve && m.role === "member") {
+      await ctx.db.patch("groupMembers", m._id, { role: "curator", curatorRequest: undefined });
+      await logActivity(ctx, {
+        groupId: args.groupId,
+        actorId: userId,
+        kind: "role",
+        detail: "curator",
+        targetUserId: m.userId,
+      });
+    } else {
+      await ctx.db.patch("groupMembers", m._id, { curatorRequest: undefined });
+    }
+  },
+});
+
+// Owner: remove anyone but themselves. Admin: remove curators and members.
 export const removeMember = mutation({
   args: { groupId: v.id("groups"), userId: v.id("users") },
   handler: async (ctx, args) => {
-    const { group, membership } = await requireGroupRole(ctx, args.groupId, "curator");
+    const { group, membership } = await requireGroupPermission(ctx, args.groupId, "manageMembers");
     const target = await membershipOf(ctx, args.groupId, args.userId);
     if (!target || target.status !== "active") throw new ConvexError("Not a member");
-    if (target.role === "owner") throw new ConvexError("The owner can't be removed");
-    if (membership.role === "curator" && target.role !== "member") {
-      throw new ConvexError("Curators can only remove members");
+    if (!canRemove(membership.role, target.role)) {
+      throw new ConvexError(`You can't remove a group ${target.role}`);
     }
     await ctx.db.delete("groupMembers", target._id);
     await ctx.db.patch("groups", group._id, { memberCount: Math.max(1, group.memberCount - 1) });
   },
 });
 
-// Owner only. Revoking a curator doesn't undo their past approvals.
+// Owner: appoint admins, curators, members. Admin: curators and members.
+// Revoking a curator doesn't undo their past approvals.
 export const setRole = mutation({
-  args: {
-    groupId: v.id("groups"),
-    userId: v.id("users"),
-    role: v.union(v.literal("curator"), v.literal("member")),
-  },
+  args: { groupId: v.id("groups"), userId: v.id("users"), role: assignable },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "owner");
+    const { userId, membership } = await requireGroupPermission(ctx, args.groupId, "manageMembers");
     const target = await membershipOf(ctx, args.groupId, args.userId);
     if (!target || target.status !== "active") throw new ConvexError("Not a member");
-    if (target.role === "owner") throw new ConvexError("Use transfer ownership instead");
-    await ctx.db.patch("groupMembers", target._id, { role: args.role });
+    if (target.userId === userId) throw new ConvexError("You can't change your own role");
+    if (!assignableRoles(membership.role, target.role).includes(args.role as GroupRole)) {
+      throw new ConvexError(
+        target.role === "owner"
+          ? "Use transfer ownership instead"
+          : "You don't have permission to give that role",
+      );
+    }
+    if (target.role === args.role) return;
+    await ctx.db.patch("groupMembers", target._id, {
+      role: args.role,
+      // becoming a curator (or more) settles any pending request
+      curatorRequest: args.role === "member" ? target.curatorRequest : undefined,
+    });
+    await logActivity(ctx, {
+      groupId: args.groupId,
+      actorId: userId,
+      kind: "role",
+      detail: args.role,
+      targetUserId: target.userId,
+    });
   },
 });
 
 export const transferOwnership = mutation({
   args: { groupId: v.id("groups"), userId: v.id("users") },
   handler: async (ctx, args) => {
-    const { membership } = await requireGroupRole(ctx, args.groupId, "owner");
+    const { membership } = await requireGroupPermission(ctx, args.groupId, "settings");
     const target = await membershipOf(ctx, args.groupId, args.userId);
     if (!target || target.status !== "active" || target.userId === membership.userId) {
       throw new ConvexError("Pick another active member");
     }
-    await ctx.db.patch("groupMembers", target._id, { role: "owner" });
-    await ctx.db.patch("groupMembers", membership._id, { role: "curator" });
+    await ctx.db.patch("groupMembers", target._id, { role: "owner", curatorRequest: undefined });
+    await ctx.db.patch("groupMembers", membership._id, { role: "admin" });
     await ctx.db.patch("groups", args.groupId, { ownerId: target.userId });
   },
 });
@@ -336,11 +447,10 @@ export const updateSettings = mutation({
     name: v.optional(v.string()),
     description: v.optional(v.string()),
     visibility: v.optional(visibility),
-    joinMode: v.optional(joinMode),
   },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "owner");
-    const patch: Record<string, string> = {};
+    const { group } = await requireGroupPermission(ctx, args.groupId, "settings");
+    const patch: Partial<Doc<"groups">> = {};
     if (args.name !== undefined) {
       const name = args.name.trim().slice(0, 80);
       if (!name) throw new ConvexError("Give the group a name");
@@ -348,15 +458,22 @@ export const updateSettings = mutation({
     }
     if (args.description !== undefined) patch.description = args.description.trim().slice(0, 500);
     if (args.visibility) patch.visibility = args.visibility;
-    if (args.joinMode) patch.joinMode = args.joinMode;
     await ctx.db.patch("groups", args.groupId, patch);
+    // going public: anyone may join now, so waiting requests are let in
+    if (args.visibility === "public" && group.visibility === "private") {
+      const pending = await ctx.db
+        .query("groupMembers")
+        .withIndex("by_group_and_status", (q) => q.eq("groupId", args.groupId).eq("status", "pending"))
+        .take(1000);
+      for (const m of pending) await addActiveMember(ctx, args.groupId, m.userId, m);
+    }
   },
 });
 
 export const regenerateInvite = mutation({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "owner");
+    await requireGroupPermission(ctx, args.groupId, "settings");
     const inviteCode = newInviteCode();
     await ctx.db.patch("groups", args.groupId, { inviteCode });
     return inviteCode;
@@ -366,7 +483,7 @@ export const regenerateInvite = mutation({
 export const deleteGroup = mutation({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "owner");
+    await requireGroupPermission(ctx, args.groupId, "settings");
     for (const status of ["pending", "approved", "rejected"] as const) {
       const items = await ctx.db
         .query("groupItems")
@@ -395,6 +512,16 @@ export const deleteGroup = mutation({
     }
     const threads = await ctx.db.query("groupThreads").withIndex("by_group_and_user", (q) => q.eq("groupId", args.groupId)).take(1000);
     for (const t of threads) await ctx.db.delete("groupThreads", t._id);
+    const messages = await ctx.db.query("groupMessages").withIndex("by_group", (q) => q.eq("groupId", args.groupId)).take(5000);
+    for (const m of messages) await ctx.db.delete("groupMessages", m._id);
+    const activity = await ctx.db.query("groupActivity").withIndex("by_group", (q) => q.eq("groupId", args.groupId)).take(5000);
+    for (const a of activity) await ctx.db.delete("groupActivity", a._id);
+    const quizzes = await ctx.db.query("quizzes").withIndex("by_group", (q) => q.eq("groupId", args.groupId)).take(500);
+    for (const quiz of quizzes) {
+      const attempts = await ctx.db.query("quizAttempts").withIndex("by_quiz", (q) => q.eq("quizId", quiz._id)).take(2000);
+      for (const a of attempts) await ctx.db.delete("quizAttempts", a._id);
+      await ctx.db.delete("quizzes", quiz._id);
+    }
     await ctx.db.delete("groups", args.groupId);
   },
 });

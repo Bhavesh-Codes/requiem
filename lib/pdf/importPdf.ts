@@ -13,18 +13,24 @@ export const MAX_PDF_PAGES = 100;
 // a page with fewer non-space characters than this is treated as scanned
 const MIN_TEXT_CHARS = 25;
 
-type Deps = {
+export type PdfUpload = {
+  name: string;
+  storageId: Id<"_storage">;
+  sha256: string;
+  orders: string[];
+  pages: { width: number; height: number; text: string | null }[];
+};
+
+// Where the pages go: a notebook (`sources.importPdf`) or a group library
+// (`groupItems.uploadPdf`); the caller binds the destination.
+type Deps<R extends { pageIds: Id<"pages">[]; needImages: number[] }> = {
   generateUploadUrl: () => Promise<string>;
   findReusable: (sha256: string) => Promise<Id<"_storage"> | null>;
-  importPdf: (args: {
-    projectId: Id<"projects">;
-    name: string;
-    storageId: Id<"_storage">;
-    sha256: string;
-    orders: string[];
-    pages: { width: number; height: number; text: string | null }[];
-  }) => Promise<{ sourceId: Id<"sources">; pageIds: Id<"pages">[]; needImages: number[] }>;
-  setScannedImage: (args: { pageId: Id<"pages">; imageId: Id<"_storage"> }) => Promise<null | void>;
+  importPdf: (args: PdfUpload) => Promise<R>;
+  setScannedImage: (
+    result: R,
+    args: { pageId: Id<"pages">; imageId: Id<"_storage"> },
+  ) => Promise<null | void>;
 };
 
 async function upload(url: string, blob: Blob) {
@@ -39,13 +45,12 @@ async function upload(url: string, blob: Blob) {
 
 // Validates, reads page sizes + text layer locally, uploads the file once,
 // creates one page per PDF page, then renders scanned pages for OCR.
-export async function importPdfFile(
+export async function importPdfFile<R extends { pageIds: Id<"pages">[]; needImages: number[] }>(
   file: File,
-  projectId: Id<"projects">,
   // insert between these fractional-index keys (null = start / end)
   after: string | null,
   before: string | null,
-  deps: Deps,
+  deps: Deps<R>,
   onProgress: (message: string) => void,
 ) {
   if (file.type && file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
@@ -82,14 +87,14 @@ export async function importPdfFile(
   }
 
   onProgress("Creating pages…");
-  const { pageIds, needImages } = await deps.importPdf({
-    projectId,
+  const result = await deps.importPdf({
     name: file.name,
     storageId,
     sha256,
     orders: generateNKeysBetween(after, before, pages.length),
     pages,
   });
+  const { pageIds, needImages } = result;
 
   // Scanned pages have no text layer: render them for vision OCR.
   for (let n = 0; n < needImages.length; n++) {
@@ -103,11 +108,11 @@ export async function importPdfFile(
     );
     if (!blob) continue;
     const imageId = await upload(await deps.generateUploadUrl(), blob);
-    await deps.setScannedImage({ pageId: pageIds[i], imageId });
+    await deps.setScannedImage(result, { pageId: pageIds[i], imageId });
   }
   await doc.cleanup();
   return {
-    pageIds,
+    ...result,
     pageCount: pages.length,
     scanned: needImages.length,
   };

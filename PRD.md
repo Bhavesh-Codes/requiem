@@ -525,6 +525,16 @@ Plan: `docs/migration-plan-pdf-groups.md`. Pages are a background layer (blank, 
 - [x] Group library chat with page + item citations; members' forks and annotations never indexed
 - [x] UI: groups list/discover, create dialog, group tabs (Library, Members, Pending, Settings), item viewer, join page, share dialog
 
+**Part C: groups v2 (RBAC and collaboration)**
+- [x] Joining follows visibility: public groups join instantly; private groups are listed but need an admin's approval (or the invite link). Making a group public admits everyone waiting
+- [x] Roles owner > admin > curator > member, with one permission table (`convex/lib/groupRoles.ts`) used by every group function and by the UI
+- [x] Members' material is reviewed; curators and above publish without review. Members can request the curator role; admins approve it
+- [x] "Roles & access" screen for admins: join and curator requests, role dropdowns (owner appoints admins; admins manage curators and members), remove, transfer ownership, permission matrix, invite link
+- [x] Add to library inside the group: upload a PDF, photos (combined into one PDF, OCR'd) or a text/Markdown file, or share from my notebooks
+- [x] Uploaded pages are extracted once and indexed into the group's namespace only (not their own), so the group AI answers from them
+- [x] Discussion tab: real-time messages that can link a library item; authors and curators can delete; recent-activity feed
+- [x] Group quizzes: curators write a quiz from a library item; everyone takes it; leaderboard (best score per member); sources open the item viewer
+
 ### Phase 3 — Core AI features
 
 - [x] Concept explanation: "Explain" mode in the AI panel, same grounded pipeline (retrieval, "not in your notes", citations)

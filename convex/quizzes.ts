@@ -1,6 +1,7 @@
 import {
   action,
   query,
+  mutation,
   internalQuery,
   internalMutation,
   QueryCtx,
@@ -11,17 +12,21 @@ import { v, ConvexError } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { requireProject } from "./helpers";
+import { requireGroupPermission, requireProject, userLabel } from "./helpers";
 import { withTextModel } from "./ai/models";
 import { GRADING_PROMPT } from "./ai/prompts";
+import { can } from "./lib/groupRoles";
 
 type Level = "easy" | "medium" | "hard";
 const LEVELS: Level[] = ["easy", "medium", "hard"];
 
+// My own notebook's quizzes, or a quiz shared with a group I'm in.
 async function requireQuiz(ctx: QueryCtx, quizId: Id<"quizzes">) {
   const quiz = await ctx.db.get(quizId);
   if (!quiz) throw new ConvexError("Quiz not found");
-  const { userId } = await requireProject(ctx, quiz.projectId);
+  const { userId } = quiz.groupId
+    ? await requireGroupPermission(ctx, quiz.groupId, "discuss")
+    : await requireProject(ctx, quiz.projectId);
   return { userId, quiz };
 }
 
@@ -52,6 +57,8 @@ export const get = query({
     return {
       _id: quiz._id,
       projectId: quiz.projectId,
+      groupId: quiz.groupId ?? null,
+      itemId: quiz.itemId ?? null,
       title: quiz.title ?? "Quiz",
       difficulty: quiz.difficulty,
       questions: quiz.questions.map((q) => ({
@@ -102,6 +109,96 @@ export const listForProject = query({
         };
       }),
     );
+  },
+});
+
+// Each person's best attempt, best first. A person's first attempt at their
+// top score is kept, so ties go to whoever got there first.
+function bestBy(attempts: Doc<"quizAttempts">[]) {
+  const best = new Map<Id<"users">, Doc<"quizAttempts">>();
+  for (const a of attempts) {
+    const prev = best.get(a.userId);
+    if (!prev || a.score > prev.score) best.set(a.userId, a);
+  }
+  return [...best.values()].sort(
+    (a, b) => b.score - a.score || a._creationTime - b._creationTime,
+  );
+}
+
+// Quizzes shared with a group, newest first, with my score and how many
+// members have taken each.
+export const listForGroup = query({
+  args: { groupId: v.id("groups") },
+  handler: async (ctx, args) => {
+    const { userId, membership } = await requireGroupPermission(ctx, args.groupId, "view");
+    const quizzes = await ctx.db
+      .query("quizzes")
+      .withIndex("by_group", (q) => q.eq("groupId", args.groupId))
+      .order("desc")
+      .take(50);
+    return Promise.all(
+      quizzes.map(async (q) => {
+        const attempts = await ctx.db
+          .query("quizAttempts")
+          .withIndex("by_quiz", (a) => a.eq("quizId", q._id))
+          .take(2000);
+        const ranked = bestBy(attempts);
+        const mine = ranked.findIndex((a) => a.userId === userId);
+        return {
+          _id: q._id,
+          title: q.title ?? "Quiz",
+          count: q.questions.length,
+          difficulty: q.difficulty,
+          createdAt: q._creationTime,
+          createdBy: q.createdBy ? await userLabel(ctx, q.createdBy) : "Unknown",
+          canDelete: q.createdBy === userId || can(membership.role, "moderate"),
+          takers: ranked.length,
+          myBest: mine >= 0 ? ranked[mine].score : null,
+          myRank: mine >= 0 ? mine + 1 : null,
+        };
+      }),
+    );
+  },
+});
+
+export const leaderboard = query({
+  args: { quizId: v.id("quizzes") },
+  handler: async (ctx, args) => {
+    const { userId, quiz } = await requireQuiz(ctx, args.quizId);
+    if (!quiz.groupId) return [];
+    const attempts = await ctx.db
+      .query("quizAttempts")
+      .withIndex("by_quiz", (q) => q.eq("quizId", quiz._id))
+      .take(2000);
+    return Promise.all(
+      bestBy(attempts)
+        .slice(0, 20)
+        .map(async (a, i) => ({
+          rank: i + 1,
+          name: await userLabel(ctx, a.userId),
+          score: a.score,
+          isMe: a.userId === userId,
+        })),
+    );
+  },
+});
+
+// The quiz's author or a curator+ can remove a group quiz.
+export const deleteGroupQuiz = mutation({
+  args: { quizId: v.id("quizzes") },
+  handler: async (ctx, args) => {
+    const quiz = await ctx.db.get(args.quizId);
+    if (!quiz?.groupId) throw new ConvexError("Quiz not found");
+    const { userId, membership } = await requireGroupPermission(ctx, quiz.groupId, "view");
+    if (quiz.createdBy !== userId && !can(membership.role, "moderate")) {
+      throw new ConvexError("Only the quiz's author or a curator can delete it");
+    }
+    const attempts = await ctx.db
+      .query("quizAttempts")
+      .withIndex("by_quiz", (q) => q.eq("quizId", quiz._id))
+      .take(2000);
+    for (const a of attempts) await ctx.db.delete("quizAttempts", a._id);
+    await ctx.db.delete("quizzes", quiz._id);
   },
 });
 

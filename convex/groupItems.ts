@@ -10,15 +10,18 @@ import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import {
-  requireGroupRole,
+  requireGroupPermission,
   requireItemRead,
   requireProject,
-  roleAtLeast,
+  requireUser,
+  logActivity,
 } from "./helpers";
+import { can } from "./lib/groupRoles";
 import { copyPagesInto, deleteProjectContents } from "./lib/snapshot";
 import { rag } from "./rag";
 import { enqueueIndex, indexPool } from "./indexing";
-import { pageMeta, sourceResolver } from "./pages";
+import { insertTextPages, pageMeta, sourceResolver } from "./pages";
+import { insertPdfPages, pdfPagesValidator } from "./sources";
 
 export const groupNamespace = (groupId: Id<"groups">) => `group:${groupId}`;
 export const groupEntryKey = (itemId: Id<"groupItems">, pageId: Id<"pages">) =>
@@ -49,6 +52,20 @@ async function deleteSnapshot(ctx: MutationCtx, projectId: Id<"projects">) {
 
 export async function removeItemCompletely(ctx: MutationCtx, item: Doc<"groupItems">) {
   await unindexItem(ctx, item);
+  // group quizzes written from this item go with it
+  const quizzes = await ctx.db
+    .query("quizzes")
+    .withIndex("by_group", (q) => q.eq("groupId", item.groupId))
+    .take(500);
+  for (const quiz of quizzes) {
+    if (quiz.itemId !== item._id) continue;
+    const attempts = await ctx.db
+      .query("quizAttempts")
+      .withIndex("by_quiz", (q) => q.eq("quizId", quiz._id))
+      .take(2000);
+    for (const a of attempts) await ctx.db.delete("quizAttempts", a._id);
+    await ctx.db.delete("quizzes", quiz._id);
+  }
   await deleteSnapshot(ctx, item.snapshotProjectId);
   for (const status of ["open", "resolved"] as const) {
     const reports = await ctx.db
@@ -64,6 +81,148 @@ async function enqueueGroupIndex(ctx: MutationCtx, itemId: Id<"groupItems">) {
   await indexPool.enqueueAction(ctx, internal.groupIndex.indexItem, { itemId }, { retry: true });
 }
 
+// An item went live: index it for the group AI and tell the group.
+async function onPublished(ctx: MutationCtx, item: Doc<"groupItems">) {
+  await enqueueGroupIndex(ctx, item._id);
+  await logActivity(ctx, {
+    groupId: item.groupId,
+    actorId: item.submittedBy,
+    kind: "published",
+    detail: item.title,
+    itemId: item._id,
+  });
+}
+
+// Curators and above publish straight away; members' material is reviewed.
+async function initialStatus(
+  ctx: MutationCtx,
+  groupId: Id<"groups">,
+): Promise<{ userId: Id<"users">; status: "approved" | "pending" }> {
+  const { userId, membership } = await requireGroupPermission(ctx, groupId, "submit");
+  return { userId, status: can(membership.role, "publish") ? "approved" : "pending" };
+}
+
+async function newSnapshot(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  groupId: Id<"groups">,
+  title: string,
+) {
+  return await ctx.db.insert("projects", {
+    ownerId: userId,
+    title,
+    pageCount: 0,
+    kind: "snapshot",
+    groupId,
+    updatedAt: Date.now(),
+  });
+}
+
+function cleanTitle(title: string, fallback: string) {
+  return title.trim().slice(0, 120) || fallback;
+}
+
+// Upload a PDF (or photos, turned into a PDF in the browser) straight into
+// the group library. The browser then uploads renders of scanned pages via
+// `setScannedImage`, exactly like a notebook import.
+export const uploadPdf = mutation({
+  args: {
+    groupId: v.id("groups"),
+    title: v.string(),
+    kind: v.union(v.literal("pdf"), v.literal("image")),
+    file: pdfPagesValidator,
+    acceptTerms: v.literal(true),
+  },
+  handler: async (ctx, args) => {
+    const { userId, status } = await initialStatus(ctx, args.groupId);
+    const title = cleanTitle(args.title, args.file.name.replace(/\.pdf$/i, ""));
+    const snapshotProjectId = await newSnapshot(ctx, userId, args.groupId, title);
+    const result = await insertPdfPages(ctx, userId, snapshotProjectId, args.file);
+    const pageCount = args.file.pages.length;
+    await ctx.db.patch("projects", snapshotProjectId, { pageCount });
+    const itemId = await ctx.db.insert("groupItems", {
+      groupId: args.groupId,
+      snapshotProjectId,
+      sourceId: result.sourceId,
+      kind: args.kind,
+      title,
+      pageCount,
+      submittedBy: userId,
+      status,
+      reviewedBy: status === "approved" ? userId : undefined,
+      pinned: false,
+      publishedAt: Date.now(),
+    });
+    if (status === "approved") await onPublished(ctx, (await ctx.db.get(itemId))!);
+    return { itemId, status, pageIds: result.pageIds, needImages: result.needImages };
+  },
+});
+
+// A scanned page's render for an upload I made; starts its OCR.
+export const setScannedImage = mutation({
+  args: { itemId: v.id("groupItems"), pageId: v.id("pages"), imageId: v.id("_storage") },
+  handler: async (ctx, args) => {
+    const userId = await requireUser(ctx);
+    const item = await ctx.db.get(args.itemId);
+    const page = await ctx.db.get(args.pageId);
+    if (!item || item.submittedBy !== userId || !page || page.projectId !== item.snapshotProjectId) {
+      await ctx.storage.delete(args.imageId);
+      throw new ConvexError("Page not found");
+    }
+    if (page.background !== "pdf") throw new ConvexError("Not a PDF page");
+    if (page.sourceImageId) await ctx.storage.delete(page.sourceImageId);
+    await ctx.db.patch("pages", page._id, { sourceImageId: args.imageId });
+    await enqueueIndex(ctx, page._id);
+  },
+});
+
+// A text or Markdown file, laid out as typed pages.
+export const uploadText = mutation({
+  args: {
+    groupId: v.id("groups"),
+    title: v.string(),
+    text: v.string(),
+    acceptTerms: v.literal(true),
+  },
+  handler: async (ctx, args) => {
+    const { userId, status } = await initialStatus(ctx, args.groupId);
+    const text = args.text.slice(0, 200_000);
+    if (!text.trim()) throw new ConvexError("That file is empty");
+    const title = cleanTitle(args.title, "Document");
+    const snapshotProjectId = await newSnapshot(ctx, userId, args.groupId, title);
+    const pageIds = await insertTextPages(ctx, snapshotProjectId, title, text, null, null);
+    if (pageIds.length > 100) throw new ConvexError("That file is too long (over 100 pages)");
+    await ctx.db.patch("projects", snapshotProjectId, { pageCount: pageIds.length });
+    const itemId = await ctx.db.insert("groupItems", {
+      groupId: args.groupId,
+      snapshotProjectId,
+      kind: "document",
+      title,
+      pageCount: pageIds.length,
+      submittedBy: userId,
+      status,
+      reviewedBy: status === "approved" ? userId : undefined,
+      pinned: false,
+      publishedAt: Date.now(),
+    });
+    // typed text needs no OCR: this only extracts and embeds it
+    for (const pageId of pageIds) {
+      await ctx.db.insert("pageExtractions", {
+        pageId,
+        projectId: snapshotProjectId,
+        text: "",
+        topics: [],
+        contentHash: "",
+        status: "pending",
+        requestedAt: Date.now(),
+      });
+      await enqueueIndex(ctx, pageId);
+    }
+    if (status === "approved") await onPublished(ctx, (await ctx.db.get(itemId))!);
+    return { itemId, status };
+  },
+});
+
 // Publish a notebook (or one PDF from it) as a frozen snapshot. Owners and
 // curators are auto-approved; member submissions wait for review.
 // Publishing the same notebook again replaces the group's copy.
@@ -75,7 +234,7 @@ export const submit = mutation({
     acceptTerms: v.literal(true),
   },
   handler: async (ctx, args) => {
-    const { userId, membership } = await requireGroupRole(ctx, args.groupId, "member");
+    const { userId, status } = await initialStatus(ctx, args.groupId);
     const { project } = await requireProject(ctx, args.projectId);
     let pages = await snapshotPages(ctx, project._id);
     let title = project.title;
@@ -98,9 +257,6 @@ export const submit = mutation({
     });
     await copyPagesInto(ctx, pages, snapshotProjectId);
 
-    const status: "approved" | "pending" = roleAtLeast(membership.role, "curator")
-      ? "approved"
-      : "pending";
     const fields = {
       snapshotProjectId,
       kind: args.sourceId ? ("pdf" as const) : ("notebook" as const),
@@ -137,7 +293,11 @@ export const submit = mutation({
         ...fields,
       });
     }
-    if (status === "approved") await enqueueGroupIndex(ctx, itemId);
+    if (status === "approved") {
+      // re-sharing an item that's already live just refreshes its index
+      if (previous?.status === "approved") await enqueueGroupIndex(ctx, itemId);
+      else await onPublished(ctx, (await ctx.db.get(itemId))!);
+    }
     return { itemId, status, updated: !!previous };
   },
 });
@@ -161,7 +321,7 @@ async function itemRow(ctx: QueryCtx, item: Doc<"groupItems">) {
 export const listLibrary = query({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    const { userId } = await requireGroupRole(ctx, args.groupId, "member");
+    const { userId } = await requireGroupPermission(ctx, args.groupId, "view");
     const approved = await ctx.db
       .query("groupItems")
       .withIndex("by_group_and_status", (q) => q.eq("groupId", args.groupId).eq("status", "approved"))
@@ -187,7 +347,7 @@ export const listLibrary = query({
 export const listPending = query({
   args: { groupId: v.id("groups") },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "curator");
+    await requireGroupPermission(ctx, args.groupId, "moderate");
     const items = await ctx.db
       .query("groupItems")
       .withIndex("by_group_and_status", (q) => q.eq("groupId", args.groupId).eq("status", "pending"))
@@ -221,13 +381,13 @@ export const review = mutation({
   handler: async (ctx, args) => {
     const item = await ctx.db.get(args.itemId);
     if (!item) throw new ConvexError("Item not found");
-    const { userId } = await requireGroupRole(ctx, item.groupId, "curator");
+    const { userId } = await requireGroupPermission(ctx, item.groupId, "moderate");
     if (item.status !== "pending") throw new ConvexError("Already reviewed");
     await ctx.db.patch("groupItems", item._id, {
       status: args.approve ? "approved" : "rejected",
       reviewedBy: userId,
     });
-    if (args.approve) await enqueueGroupIndex(ctx, item._id);
+    if (args.approve) await onPublished(ctx, item);
   },
 });
 
@@ -236,7 +396,7 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const item = await ctx.db.get(args.itemId);
     if (!item) throw new ConvexError("Item not found");
-    await requireGroupRole(ctx, item.groupId, "curator");
+    await requireGroupPermission(ctx, item.groupId, "moderate");
     await removeItemCompletely(ctx, item);
   },
 });
@@ -246,7 +406,7 @@ export const setPinned = mutation({
   handler: async (ctx, args) => {
     const item = await ctx.db.get(args.itemId);
     if (!item) throw new ConvexError("Item not found");
-    await requireGroupRole(ctx, item.groupId, "curator");
+    await requireGroupPermission(ctx, item.groupId, "moderate");
     await ctx.db.patch("groupItems", item._id, { pinned: args.pinned });
   },
 });
@@ -256,7 +416,7 @@ export const setCollection = mutation({
   handler: async (ctx, args) => {
     const item = await ctx.db.get(args.itemId);
     if (!item) throw new ConvexError("Item not found");
-    await requireGroupRole(ctx, item.groupId, "curator");
+    await requireGroupPermission(ctx, item.groupId, "moderate");
     if (args.collectionId) {
       const c = await ctx.db.get(args.collectionId);
       if (!c || c.groupId !== item.groupId) throw new ConvexError("Collection not found");
@@ -268,7 +428,7 @@ export const setCollection = mutation({
 export const createCollection = mutation({
   args: { groupId: v.id("groups"), name: v.string() },
   handler: async (ctx, args) => {
-    await requireGroupRole(ctx, args.groupId, "curator");
+    await requireGroupPermission(ctx, args.groupId, "moderate");
     const name = args.name.trim().slice(0, 60);
     if (!name) throw new ConvexError("Name the collection");
     const last = await ctx.db
@@ -289,7 +449,7 @@ export const deleteCollection = mutation({
   handler: async (ctx, args) => {
     const c = await ctx.db.get(args.collectionId);
     if (!c) return;
-    await requireGroupRole(ctx, c.groupId, "curator");
+    await requireGroupPermission(ctx, c.groupId, "moderate");
     const items = await ctx.db
       .query("groupItems")
       .withIndex("by_group_and_status", (q) => q.eq("groupId", c.groupId).eq("status", "approved"))
@@ -325,7 +485,7 @@ export const resolveReport = mutation({
   handler: async (ctx, args) => {
     const r = await ctx.db.get(args.reportId);
     if (!r) throw new ConvexError("Report not found");
-    await requireGroupRole(ctx, r.groupId, "curator");
+    await requireGroupPermission(ctx, r.groupId, "moderate");
     const item = await ctx.db.get(r.itemId);
     if (args.removeItem && item) await removeItemCompletely(ctx, item);
     else await ctx.db.patch("reports", r._id, { status: "resolved" });
@@ -350,7 +510,7 @@ export const itemPages = query({
         title: item.title,
         status: item.status,
         authorName: author?.name ?? author?.email ?? "Unknown",
-        canReview: roleAtLeast(membership.role, "curator"),
+        canReview: can(membership.role, "moderate"),
       },
       pages: await Promise.all(
         pages.map(async (p) => ({
