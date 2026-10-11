@@ -32,6 +32,8 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly GOOGLE_GENERATIVE_AI_API_KEY: string | undefined;
   readonly GROQ_API_KEY: string | undefined;
+  readonly LIVEKIT_API_KEY: string | undefined;
+  readonly LIVEKIT_API_SECRET: string | undefined;
 };
 
 /**

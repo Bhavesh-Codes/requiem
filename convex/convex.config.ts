@@ -8,6 +8,9 @@ const app = defineApp({
   env: {
     GOOGLE_GENERATIVE_AI_API_KEY: v.optional(v.string()),
     GROQ_API_KEY: v.optional(v.string()),
+    // group video calls (LiveKit); the token is minted in convex/callToken.ts
+    LIVEKIT_API_KEY: v.optional(v.string()),
+    LIVEKIT_API_SECRET: v.optional(v.string()),
   },
 });
 app.use(rag);

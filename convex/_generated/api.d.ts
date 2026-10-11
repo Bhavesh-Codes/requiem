@@ -11,6 +11,8 @@
 import type * as ai_models from "../ai/models.js";
 import type * as ai_prompts from "../ai/prompts.js";
 import type * as auth from "../auth.js";
+import type * as callAccess from "../callAccess.js";
+import type * as callToken from "../callToken.js";
 import type * as chat from "../chat.js";
 import type * as extraction from "../extraction.js";
 import type * as generate from "../generate.js";
@@ -45,6 +47,8 @@ declare const fullApi: ApiFromModules<{
   "ai/models": typeof ai_models;
   "ai/prompts": typeof ai_prompts;
   auth: typeof auth;
+  callAccess: typeof callAccess;
+  callToken: typeof callToken;
   chat: typeof chat;
   extraction: typeof extraction;
   generate: typeof generate;

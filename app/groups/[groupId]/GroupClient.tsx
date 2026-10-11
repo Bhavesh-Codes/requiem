@@ -4,6 +4,7 @@ import { use, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AuthGate } from "@/components/AuthGate";
@@ -40,11 +41,18 @@ import {
   Plus,
   Globe,
   Lock,
+  Video,
 } from "lucide-react";
 import { toast } from "sonner";
 
-type Tab = "library" | "discussion" | "quizzes" | "members" | "review" | "access" | "settings";
+type Tab = "library" | "discussion" | "call" | "quizzes" | "members" | "review" | "access" | "settings";
 type Role = GroupRole;
+
+// Video call: loaded only when someone opens the Call tab (it pulls in LiveKit).
+const GroupCall = dynamic(() => import("@/components/groups/call/GroupCall").then((m) => m.GroupCall), {
+  ssr: false,
+  loading: () => <Loading label="Loading call…" fullscreen={false} />,
+});
 
 const KIND_LABEL = { notebook: "Notebook", pdf: "PDF", image: "Photos", document: "Document" } as const;
 
@@ -471,6 +479,9 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
   const group = useQuery(api.groups.get, { groupId });
   const lib = useQuery(api.groupItems.listLibrary, group ? { groupId } : "skip");
   const [tab, setTab] = useState<Tab>("library");
+  // the call stays mounted once opened, so switching tabs doesn't drop it
+  const [callOpened, setCallOpened] = useState(false);
+  const [inCall, setInCall] = useState(false);
   if (group === undefined) return <Loading label="Loading group…" />;
   const role = group.myRole;
   const items = lib?.items ?? [];
@@ -478,6 +489,7 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
   const tabs: [Tab, string][] = [
     ["library", "Library"],
     ["discussion", "Discussion"],
+    ["call", inCall ? "Call · live" : "Call"],
     ["quizzes", "Quizzes"],
     ["members", "Members"],
     ...(can(role, "moderate") ? ([["review", `Review${count(group.reviewCount)}`]] as [Tab, string][]) : []),
@@ -513,12 +525,16 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
               key={key}
               role="tab"
               aria-selected={tab === key}
-              onClick={() => setTab(key)}
+              onClick={() => {
+                setTab(key);
+                if (key === "call") setCallOpened(true);
+              }}
               className={cx(
                 "h-8 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors",
                 tab === key ? "bg-black text-white" : "text-black hover:bg-black/10",
               )}
             >
+              {key === "call" && <Video size={13} className={cx("mr-1.5 inline", inCall && "text-brand-magenta")} />}
               {label}
             </button>
           ))}
@@ -535,6 +551,11 @@ function Group({ groupId }: { groupId: Id<"groups"> }) {
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_320px]">
             <Discussion groupId={groupId} items={items} />
             <ActivityFeed groupId={groupId} />
+          </div>
+        )}
+        {callOpened && (
+          <div className={tab === "call" ? "" : "hidden"}>
+            <GroupCall groupId={groupId} groupName={group.name} onActiveChange={setInCall} />
           </div>
         )}
         {tab === "quizzes" && <GroupQuizzes groupId={groupId} canCreate={can(role, "createQuiz")} items={items} />}
