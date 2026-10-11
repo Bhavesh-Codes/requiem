@@ -97,6 +97,41 @@ export function renderPageToBlob(
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
+// Handwriting-only render for OCR: white background, cropped to the ink,
+// ~1500 px wide. Typed text is left out because it's indexed directly.
+export function renderStrokesForOcr(data: PageData): Promise<Blob | null> {
+  if (data.strokes.length === 0) return Promise.resolve(null);
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const s of data.strokes) {
+    const b = strokeBounds(s);
+    minX = Math.min(minX, b.minX - s.size);
+    minY = Math.min(minY, b.minY - s.size);
+    maxX = Math.max(maxX, b.maxX + s.size);
+    maxY = Math.max(maxY, b.maxY + s.size);
+  }
+  const pad = 24;
+  minX = Math.max(0, minX - pad);
+  minY = Math.max(0, minY - pad);
+  maxX = Math.min(PAGE_W, maxX + pad);
+  maxY = Math.min(PAGE_H, maxY + pad);
+  const w = Math.max(1, maxX - minX);
+  const h = Math.max(1, maxY - minY);
+  const scale = Math.min(1500 / w, 2.5);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(scale, scale);
+  ctx.translate(-minX, -minY);
+  for (const s of data.strokes) drawStroke(ctx, s);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
 // distance from a point to a segment
 function distToSegment(
   px: number,

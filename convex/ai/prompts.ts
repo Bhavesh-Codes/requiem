@@ -1,18 +1,30 @@
-export const EXTRACTION_PROMPT = `You are reading a student's handwritten/typed study notes from an image of one notebook page.
-Extract everything faithfully. Return:
-- text: all readable text on the page, in reading order, as markdown. Describe any diagrams inline like: [Diagram: ...description...]. Write formulas in LaTeX.
-- topics: 1-5 short topic tags that describe what this page covers.
-If the page is blank or unreadable, return empty text and an empty topics list.`;
-
-export const GROUNDED_CHAT_SYSTEM = `You are a study assistant answering ONLY from the student's own notes, provided below as context.
-Rules:
-- Use only the provided notes. Never answer from outside knowledge unless the user explicitly asked for a general-knowledge explanation.
-- Cite the page every fact comes from, inline, exactly like [Page 3].
-- If the notes only partially cover the question, answer the covered part and clearly say what is missing from the notes.
-- Use markdown. Write math in LaTeX ($...$ or $$...$$).`;
+export const EXTRACTION_PROMPT = `You are reading a student's handwritten study notes from an image of one notebook page.
+Transcribe faithfully; do not add facts that are not on the page. Return:
+- text: all handwritten text in reading order, as markdown (keep headings, bullets and numbering). Fix obvious letter-level misreads only.
+- diagrams: one entry per drawing, describing what it shows in words, including its labels (e.g. "B-tree of order 3 with root 20, children 10 and 30, 40"). This is what makes diagrams searchable.
+- formulas: every formula or equation, in LaTeX.
+- topics: 1-5 short topic tags for what this page covers (e.g. "normalization", "B-trees").
+If the page is blank or unreadable, return empty fields.`;
 
 export const NOT_IN_NOTES =
-  "I couldn't find anything about that in your notes. Try rephrasing, or ask me to explain it from general knowledge (it will be clearly labelled as not from your notes).";
+  "I couldn't find this in your notes. Try rephrasing, or ask me to explain it from general knowledge (it'll be clearly labelled as not from your notes).";
+
+export function groundedInstructions(notes: string, borderline: boolean) {
+  return `You are a study assistant answering ONLY from the student's own notes below.
+Rules:
+- Use only these notes. Do not add outside knowledge unless the student explicitly asks for a general-knowledge explanation; if they do, start that part with "**General knowledge (not from your notes):**".
+- Cite the page for every fact, inline, exactly like [Page 3]. Only cite pages that appear below.
+- If the notes only partly cover the question, answer the covered part and say what's missing.
+${
+  borderline
+    ? `- The retrieved notes may not be relevant. If they do not actually answer the question, reply with exactly this sentence and nothing else: "${NOT_IN_NOTES}"\n`
+    : ""
+}- Use markdown. Write math in LaTeX ($...$ or $$...$$). Be concise.
+
+<notes>
+${notes}
+</notes>`;
+}
 
 export const SUMMARY_PROMPT = `Summarise the student's notes below. Output markdown with exactly these sections:
 ## Overview — 2-3 sentences

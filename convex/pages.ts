@@ -1,6 +1,8 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireUser, requireProject, requirePage } from "./helpers";
+import { getExtraction } from "./indexing";
+import { deletePageFromIndex } from "./rag";
 
 export const listForProject = query({
   args: { projectId: v.id("projects") },
@@ -106,11 +108,12 @@ export const remove = mutation({
     if (page.dataFileId) await ctx.storage.delete(page.dataFileId);
     if (page.thumbnailId) await ctx.storage.delete(page.thumbnailId);
     if (page.imageId) await ctx.storage.delete(page.imageId);
-    const extraction = await ctx.db
-      .query("pageExtractions")
-      .withIndex("by_page", (q) => q.eq("pageId", page._id))
-      .unique();
-    if (extraction) await ctx.db.delete("pageExtractions", extraction._id);
+    const extraction = await getExtraction(ctx, page._id);
+    if (extraction) {
+      if (extraction.jobId) await ctx.scheduler.cancel(extraction.jobId);
+      await ctx.db.delete("pageExtractions", extraction._id);
+    }
+    await deletePageFromIndex(ctx, project._id, page._id);
     await ctx.db.delete("pages", args.pageId);
     await ctx.db.patch("projects", project._id, {
       pageCount: Math.max(0, project.pageCount - 1),
@@ -127,23 +130,23 @@ export const generateUploadUrl = mutation({
   },
 });
 
+// Autosave (every ~1.5 s while editing). Persists content only; indexing is
+// requested separately so active handwriting doesn't burn AI quota.
 export const save = mutation({
   args: {
     pageId: v.id("pages"),
     data: v.optional(v.any()),
     dataFileId: v.optional(v.id("_storage")),
     contentHash: v.string(),
+    strokesHash: v.string(),
+    typedText: v.string(),
     thumbnailId: v.optional(v.id("_storage")),
-    imageId: v.optional(v.id("_storage")),
   },
   handler: async (ctx, args) => {
     const { page, project } = await requirePage(ctx, args.pageId);
     // clean up replaced storage files
     if (args.thumbnailId && page.thumbnailId) {
       await ctx.storage.delete(page.thumbnailId);
-    }
-    if (args.imageId && page.imageId) {
-      await ctx.storage.delete(page.imageId);
     }
     if (page.dataFileId && (args.data !== undefined || args.dataFileId)) {
       await ctx.storage.delete(page.dataFileId);
@@ -152,8 +155,9 @@ export const save = mutation({
       data: args.dataFileId ? undefined : args.data,
       dataFileId: args.dataFileId,
       contentHash: args.contentHash,
+      strokesHash: args.strokesHash,
+      typedText: args.typedText.slice(0, 100_000),
       ...(args.thumbnailId ? { thumbnailId: args.thumbnailId } : {}),
-      ...(args.imageId ? { imageId: args.imageId } : {}),
       updatedAt: Date.now(),
     });
     const firstPage = await ctx.db

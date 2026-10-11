@@ -21,6 +21,7 @@ export default defineSchema({
     title: v.string(),
     pageCount: v.number(),
     thumbnailId: v.optional(v.id("_storage")),
+    chatThreadId: v.optional(v.string()), // @convex-dev/agent thread
     updatedAt: v.number(),
   }).index("by_owner", ["ownerId", "updatedAt"]),
 
@@ -31,22 +32,29 @@ export default defineSchema({
     data: v.optional(v.any()), // { strokes, texts } when small
     dataFileId: v.optional(v.id("_storage")), // used when the page is too big
     thumbnailId: v.optional(v.id("_storage")),
-    imageId: v.optional(v.id("_storage")), // rendered PNG for OCR
-    contentHash: v.string(),
+    imageId: v.optional(v.id("_storage")), // strokes-only PNG for OCR
+    imageStrokesHash: v.optional(v.string()), // strokesHash the image was rendered from
+    contentHash: v.string(), // strokes + texts
+    strokesHash: v.optional(v.string()), // handwriting only: drives Vision OCR
+    typedText: v.optional(v.string()), // text boxes, indexed without OCR
     updatedAt: v.number(),
   }).index("by_project_order", ["projectId", "order"]),
 
   pageExtractions: defineTable({
     pageId: v.id("pages"),
     projectId: v.id("projects"),
-    text: v.string(),
+    text: v.string(), // typed text + OCR, what the AI reads
+    ocrText: v.optional(v.string()), // handwriting OCR, reused when only typed text changes
     topics: v.array(v.string()),
-    contentHash: v.string(),
+    contentHash: v.string(), // page.contentHash this extraction was built from
+    strokesHash: v.optional(v.string()), // page.strokesHash the OCR was run on
     status: v.union(
       v.literal("pending"),
       v.literal("done"),
       v.literal("failed"),
     ),
+    error: v.optional(v.string()),
+    jobId: v.optional(v.id("_scheduled_functions")),
   }).index("by_page", ["pageId"]),
 
   suggestions: defineTable({

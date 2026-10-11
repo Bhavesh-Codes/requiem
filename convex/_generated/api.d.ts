@@ -11,11 +11,15 @@
 import type * as ai_models from "../ai/models.js";
 import type * as ai_prompts from "../ai/prompts.js";
 import type * as auth from "../auth.js";
+import type * as chat from "../chat.js";
+import type * as extraction from "../extraction.js";
 import type * as health from "../health.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
+import type * as indexing from "../indexing.js";
 import type * as pages from "../pages.js";
 import type * as projects from "../projects.js";
+import type * as rag from "../rag.js";
 
 import type {
   ApiFromModules,
@@ -27,11 +31,15 @@ declare const fullApi: ApiFromModules<{
   "ai/models": typeof ai_models;
   "ai/prompts": typeof ai_prompts;
   auth: typeof auth;
+  chat: typeof chat;
+  extraction: typeof extraction;
   health: typeof health;
   helpers: typeof helpers;
   http: typeof http;
+  indexing: typeof indexing;
   pages: typeof pages;
   projects: typeof projects;
+  rag: typeof rag;
 }>;
 
 /**

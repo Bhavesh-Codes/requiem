@@ -5,15 +5,19 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { PageData, EMPTY_PAGE, clonePage, Tool } from "@/lib/types";
-import { hashPageData } from "@/lib/hash";
-import { renderPageToBlob } from "@/lib/canvas/engine";
+import { hashPageData, pageHashes } from "@/lib/hash";
+import { renderPageToBlob, renderStrokesForOcr } from "@/lib/canvas/engine";
 import { CanvasBoard } from "./CanvasBoard";
 import { Toolbar } from "./Toolbar";
+import { IndexStatus } from "@/components/ai/IndexStatus";
 import { useEditorStore } from "@/stores/editorStore";
 import { toast } from "sonner";
 
 const HISTORY_LIMIT = 100;
 const AUTOSAVE_MS = 1500;
+// Vision OCR + embeddings run only after this much idle time (or on page
+// switch / "Index now"), so steady handwriting doesn't burn the AI quota.
+const INDEX_IDLE_MS = 45_000;
 // stay well under Convex's 1 MB document limit
 const INLINE_LIMIT_BYTES = 700_000;
 
@@ -50,6 +54,8 @@ export function PageEditor({
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // mirror of `data` readable from handlers and the async save
   const latest = useRef<PageData | null>(null);
+  // latest doSave, for effects that must not re-run when it changes
+  const doSaveRef = useRef<() => Promise<void>>(async () => {});
 
   const setCurrent = useCallback((next: PageData) => {
     latest.current = next;
@@ -76,17 +82,29 @@ export function PageEditor({
         toast.error("Could not load this page's content");
       }
       if (cancelled) return;
-      lastSavedHash.current = page.contentHash || hashPageData(loaded);
+      // pages saved before hashes were split have no strokesHash: resave once
+      const needsResave =
+        page.strokesHash === undefined && (loaded.strokes ?? []).length > 0;
+      lastSavedHash.current = needsResave
+        ? ""
+        : page.contentHash || hashPageData(loaded);
       setCurrent({
         strokes: loaded.strokes ?? [],
         texts: loaded.texts ?? [],
       });
+      if (needsResave) {
+        dirty.current = true;
+        saveTimer.current = setTimeout(() => void doSaveRef.current(), 500);
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [page, data, setCurrent]);
 
+  const inFlightSave = useRef<Promise<void> | null>(null);
+
+  // Persists content + thumbnail only. Indexing is requested separately.
   const doSave = useCallback(async () => {
     const current = latest.current;
     if (!current || !dirty.current) return;
@@ -97,57 +115,118 @@ export function PageEditor({
       return;
     }
     onStatus("saving");
+    const work = (async () => {
+      try {
+        const json = JSON.stringify(current);
+        let dataFileId: Id<"_storage"> | undefined;
+        if (json.length > INLINE_LIMIT_BYTES) {
+          dataFileId = await uploadBlob(
+            await generateUploadUrl(),
+            new Blob([json], { type: "application/json" }),
+          );
+        }
+        const thumbBlob = await renderPageToBlob(current, 0.25);
+        const thumbnailId = thumbBlob
+          ? await uploadBlob(await generateUploadUrl(), thumbBlob)
+          : undefined;
+        await savePage({
+          pageId,
+          data: dataFileId ? undefined : current,
+          dataFileId,
+          ...pageHashes(current),
+          thumbnailId,
+        });
+        lastSavedHash.current = hash;
+        onStatus(dirty.current ? "unsaved" : "saved");
+      } catch (err) {
+        console.error(err);
+        dirty.current = true;
+        onStatus("error");
+        toast.error("Autosave failed — will retry on your next change");
+      }
+    })();
+    inFlightSave.current = work;
+    await work;
+  }, [generateUploadUrl, onStatus, pageId, savePage]);
+
+  useEffect(() => {
+    doSaveRef.current = doSave;
+  }, [doSave]);
+
+  // --- indexing for the AI (decoupled from autosave) ------------------------
+
+  const indexStatus = useQuery(api.indexing.status, { pageId });
+  const statusRef = useRef(indexStatus);
+  useEffect(() => {
+    statusRef.current = indexStatus;
+  }, [indexStatus]);
+  const requestIndex = useMutation(api.indexing.request);
+  const indexTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const changedSinceIndex = useRef(false);
+
+  const runIndex = useCallback(async () => {
+    if (indexTimer.current) clearTimeout(indexTimer.current);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    changedSinceIndex.current = false;
     try {
-      const json = JSON.stringify(current);
-      let dataFileId: Id<"_storage"> | undefined;
-      if (json.length > INLINE_LIMIT_BYTES) {
-        dataFileId = await uploadBlob(
-          await generateUploadUrl(),
-          new Blob([json], { type: "application/json" }),
-        );
+      // the server must see the current hashes before deciding what to do
+      await doSave();
+      await inFlightSave.current;
+      const current = latest.current;
+      if (!current) return;
+      const { strokesHash } = pageHashes(current);
+      let image: { id: Id<"_storage">; strokesHash: string } | undefined;
+      if (strokesHash && strokesHash !== statusRef.current?.ocrStrokesHash) {
+        const blob = await renderStrokesForOcr(current);
+        if (blob) {
+          image = {
+            id: await uploadBlob(await generateUploadUrl(), blob),
+            strokesHash,
+          };
+        }
       }
-      const thumbBlob = await renderPageToBlob(current, 0.25);
-      const thumbnailId = thumbBlob
-        ? await uploadBlob(await generateUploadUrl(), thumbBlob)
-        : undefined;
-      // ~1500px wide render for handwriting extraction; skipped for empty pages
-      let imageId: Id<"_storage"> | undefined;
-      if (current.strokes.length > 0) {
-        const imgBlob = await renderPageToBlob(current, 1.8);
-        if (imgBlob) imageId = await uploadBlob(await generateUploadUrl(), imgBlob);
-      }
-      await savePage({
-        pageId,
-        data: dataFileId ? undefined : current,
-        dataFileId,
-        contentHash: hash,
-        thumbnailId,
-        imageId,
-      });
-      lastSavedHash.current = hash;
-      onStatus(dirty.current ? "unsaved" : "saved");
+      await requestIndex({ pageId, image });
     } catch (err) {
       console.error(err);
-      dirty.current = true;
-      onStatus("error");
-      toast.error("Autosave failed — will retry on your next change");
+      toast.error("Couldn't send this page for indexing");
     }
-  }, [generateUploadUrl, onStatus, pageId, savePage]);
+  }, [doSave, generateUploadUrl, pageId, requestIndex]);
+
+  const runIndexRef = useRef(runIndex);
+  useEffect(() => {
+    runIndexRef.current = runIndex;
+  }, [runIndex]);
 
   const scheduleSave = useCallback(() => {
     dirty.current = true;
+    changedSinceIndex.current = true;
     onStatus("unsaved");
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void doSave(), AUTOSAVE_MS);
-  }, [doSave, onStatus]);
+    if (indexTimer.current) clearTimeout(indexTimer.current);
+    indexTimer.current = setTimeout(() => void runIndex(), INDEX_IDLE_MS);
+  }, [doSave, onStatus, runIndex]);
 
-  // Flush pending save when switching pages / leaving.
+  // Opening a page whose index is stale (e.g. the tab was closed before the
+  // idle timer fired) catches it up once.
+  const checkedStale = useRef(false);
+  useEffect(() => {
+    if (!indexStatus || !data || checkedStale.current) return;
+    checkedStale.current = true;
+    if (indexStatus.state === "stale" && !changedSinceIndex.current) {
+      void runIndex();
+    }
+  }, [indexStatus, data, runIndex]);
+
+  // Flush on page switch / leaving the project: save, and index if edited.
   useEffect(() => {
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      void doSave();
+      if (indexTimer.current) clearTimeout(indexTimer.current);
+      if (changedSinceIndex.current) void runIndexRef.current();
+      else void doSaveRef.current();
     };
-  }, [doSave]);
+  }, []);
 
   useEffect(() => {
     function beforeUnload(e: BeforeUnloadEvent) {
@@ -160,12 +239,15 @@ export function PageEditor({
     return () => window.removeEventListener("beforeunload", beforeUnload);
   }, [doSave]);
 
+  // Accepts an updater so edits arriving faster than React renders all apply
+  // to the latest state instead of overwriting each other.
   const commit = useCallback(
-    (next: PageData) => {
-      if (latest.current) {
-        undoStack.current.push(latest.current);
-        if (undoStack.current.length > HISTORY_LIMIT) undoStack.current.shift();
-      }
+    (update: PageData | ((prev: PageData) => PageData)) => {
+      const prev = latest.current;
+      if (!prev) return;
+      const next = typeof update === "function" ? update(prev) : update;
+      undoStack.current.push(prev);
+      if (undoStack.current.length > HISTORY_LIMIT) undoStack.current.shift();
       redoStack.current = [];
       setCurrent(next);
       scheduleSave();
@@ -233,13 +315,14 @@ export function PageEditor({
 
   return (
     <div className="flex-1 flex flex-col min-w-0 min-h-0">
-      <div className="px-4 py-2 flex justify-center border-b border-zinc-200 bg-zinc-50">
+      <div className="px-4 py-2 flex items-center justify-center gap-3 border-b border-zinc-200 bg-zinc-50 flex-wrap">
         <Toolbar
           onUndo={undo}
           onRedo={redo}
           canUndo={historySize.undo > 0}
           canRedo={historySize.redo > 0}
         />
+        <IndexStatus status={indexStatus} onIndexNow={() => void runIndex()} />
       </div>
       <CanvasBoard data={data} onCommit={commit} />
     </div>

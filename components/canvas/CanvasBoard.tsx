@@ -23,7 +23,8 @@ function newId(prefix: string) {
 
 interface Props {
   data: PageData;
-  onCommit: (next: PageData) => void; // completed operation -> history + autosave
+  // completed operation -> history + autosave; updaters apply to the latest state
+  onCommit: (update: PageData | ((prev: PageData) => PageData)) => void;
 }
 
 type SelBox = { x1: number; y1: number; x2: number; y2: number } | null;
@@ -162,7 +163,6 @@ export function CanvasBoard({ data, onCommit }: Props) {
     } else if (tool === "text") {
       // otherwise the default mousedown focus change blurs (and drops) the new box
       e.preventDefault();
-      const next = clonePage(data);
       const t: TextBox = {
         id: newId("t"),
         x,
@@ -173,8 +173,7 @@ export function CanvasBoard({ data, onCommit }: Props) {
         fontSize: 18,
         color,
       };
-      next.texts.push(t);
-      onCommit(next);
+      onCommit((prev) => ({ ...prev, texts: [...prev.texts, t] }));
       setEditingText(t.id);
     } else if (tool === "select") {
       const b = selectionBounds();
@@ -256,18 +255,18 @@ export function CanvasBoard({ data, onCommit }: Props) {
       if (liveStroke.current && liveStroke.current.points.length > 0) {
         const s = liveStroke.current;
         s.points = simplifyPoints(s.points);
-        const next = clonePage(data);
-        next.strokes.push(s);
         liveStroke.current = null;
-        onCommit(next);
+        onCommit((prev) => ({ ...prev, strokes: [...prev.strokes, s] }));
       }
       liveStroke.current = null;
     } else if (tool === "eraser") {
       if (erased.current.size > 0) {
-        const next = clonePage(data);
-        next.strokes = next.strokes.filter((s) => !erased.current.has(s.id));
+        const gone = erased.current;
         erased.current = new Set();
-        onCommit(next);
+        onCommit((prev) => ({
+          ...prev,
+          strokes: prev.strokes.filter((s) => !gone.has(s.id)),
+        }));
       }
     } else if (tool === "pan") {
       panStart.current = null;
@@ -322,16 +321,17 @@ export function CanvasBoard({ data, onCommit }: Props) {
         !(e.target instanceof HTMLInputElement) &&
         !(e.target instanceof HTMLTextAreaElement)
       ) {
-        const next = clonePage(data);
-        next.strokes = next.strokes.filter((s) => !selectedIds.includes(s.id));
-        next.texts = next.texts.filter((t) => !selectedIds.includes(t.id));
+        const ids = new Set(selectedIds);
         setSelectedIds([]);
-        onCommit(next);
+        onCommit((prev) => ({
+          strokes: prev.strokes.filter((s) => !ids.has(s.id)),
+          texts: prev.texts.filter((t) => !ids.has(t.id)),
+        }));
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedIds, data, editingText, onCommit, setSelectedIds]);
+  }, [selectedIds, editingText, onCommit, setSelectedIds]);
 
   // ctrl+wheel zoom
   useEffect(() => {
