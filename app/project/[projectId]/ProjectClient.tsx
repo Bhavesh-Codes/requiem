@@ -9,7 +9,7 @@ import { AuthGate } from "@/components/AuthGate";
 import { PageSidebar } from "@/components/pages/PageSidebar";
 import { PageEditor, SaveStatus } from "@/components/canvas/PageEditor";
 import { exportProjectPdf } from "@/lib/export/pdf";
-import { PageData, EMPTY_PAGE } from "@/lib/types";
+import { upgradePageData } from "@/lib/types";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -18,8 +18,11 @@ import {
   Loader2,
   CircleAlert,
   Sparkles,
+  Share2,
 } from "lucide-react";
+import { ShareToGroupDialog } from "@/components/groups/ShareToGroupDialog";
 import { AIPanel } from "@/components/ai/AIPanel";
+import { ImportPdfButton } from "@/components/pdf/ImportPdfButton";
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   if (status === "saving" || status === "unsaved") {
@@ -52,6 +55,7 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [exporting, setExporting] = useState(false);
   const [showAI, setShowAI] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   // Default to the first page; recover if the selected page was deleted.
   const currentPageId =
@@ -83,13 +87,15 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
     const toastId = toast.loading("Preparing PDF…");
     try {
       const contents = await convex.query(api.pages.listContent, { projectId });
-      const datas: PageData[] = await Promise.all(
-        contents.map(async (c) => {
-          if (c.dataFileUrl) return (await (await fetch(c.dataFileUrl)).json()) as PageData;
-          return (c.data as PageData | null) ?? EMPTY_PAGE;
-        }),
+      const pagesToExport = await Promise.all(
+        contents.map(async (c) => ({
+          meta: c.meta,
+          data: upgradePageData(
+            c.dataFileUrl ? await (await fetch(c.dataFileUrl)).json() : c.data,
+          ),
+        })),
       );
-      await exportProjectPdf(datas, project.title, (done, total) =>
+      await exportProjectPdf(pagesToExport, project.title, (done, total) =>
         toast.loading(`Rendering page ${done} of ${total}…`, { id: toastId }),
       );
       toast.success("PDF exported", { id: toastId });
@@ -140,6 +146,21 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
           <Sparkles size={15} /> Ask AI
         </button>
         <button
+          onClick={() => setSharing(true)}
+          className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50"
+        >
+          <Share2 size={15} /> Share
+        </button>
+        <ImportPdfButton
+          projectId={projectId}
+          afterOrder={pages.find((p) => p._id === currentPageId)?.order ?? pages[pages.length - 1]?.order ?? null}
+          beforeOrder={(() => {
+            const i = pages.findIndex((p) => p._id === currentPageId);
+            return i >= 0 ? (pages[i + 1]?.order ?? null) : null;
+          })()}
+          onImported={setCurrentPageId}
+        />
+        <button
           onClick={() => void onExport()}
           disabled={exporting}
           className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-50"
@@ -161,11 +182,14 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
             Add a page to start.
           </div>
         )}
+        {sharing && (
+          <ShareToGroupDialog projectId={projectId} onClose={() => setSharing(false)} />
+        )}
         {showAI && (
           <AIPanel
             projectId={projectId}
             currentPageId={currentPageId}
-            pageIds={pages.map((p) => p._id)}
+            pages={pages}
             onJumpToPage={setCurrentPageId}
             onClose={() => setShowAI(false)}
           />

@@ -7,12 +7,23 @@ import {
   useCallback,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { PageData, Stroke, TextBox, PAGE_W, PAGE_H, clonePage } from "@/lib/types";
+import {
+  PageData,
+  PageMeta,
+  Stroke,
+  TextBox,
+  REF_W,
+  PX_PER_PT,
+  pageHeightUnits,
+  clonePage,
+} from "@/lib/types";
 import {
   drawStroke,
+  drawBackground,
   hitStroke,
   strokeBounds,
   simplifyPoints,
+  TEXT_PAD,
 } from "@/lib/canvas/engine";
 import { useEditorStore } from "@/stores/editorStore";
 
@@ -23,15 +34,71 @@ function newId(prefix: string) {
 
 interface Props {
   data: PageData;
+  meta: PageMeta;
   // completed operation -> history + autosave; updaters apply to the latest state
   onCommit: (update: PageData | ((prev: PageData) => PageData)) => void;
+  readOnly?: boolean;
 }
+
+type TextChange = "preview" | "commit" | "finish";
+const TYPING_COMMIT_MS = 800;
 
 type SelBox = { x1: number; y1: number; x2: number; y2: number } | null;
 
-export function CanvasBoard({ data, onCommit }: Props) {
-  const { tool, color, size, zoom, selectedIds, setSelectedIds } =
+// The background (blank paper / template / PDF page), on its own canvas so
+// ink redraws never re-render the PDF.
+function BackgroundLayer({
+  meta,
+  pxPerPt,
+  cssWidth,
+  cssHeight,
+}: {
+  meta: PageMeta;
+  pxPerPt: number;
+  cssWidth: number;
+  cssHeight: number;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { background, sourceUrl, sourcePageIndex, template, width, height } = meta;
+  useEffect(() => {
+    let cancelled = false;
+    const off = document.createElement("canvas");
+    drawBackground(
+      off,
+      { background, sourceUrl, sourcePageIndex, template, width, height },
+      pxPerPt,
+    )
+      .then(() => {
+        const el = ref.current;
+        if (cancelled || !el) return;
+        el.width = off.width;
+        el.height = off.height;
+        el.getContext("2d")!.drawImage(off, 0, 0);
+      })
+      .catch((err) => console.error("background render failed", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [background, sourceUrl, sourcePageIndex, template, width, height, pxPerPt]);
+  return (
+    <canvas
+      ref={ref}
+      className="absolute inset-0 pointer-events-none"
+      style={{ width: cssWidth, height: cssHeight }}
+    />
+  );
+}
+
+export function CanvasBoard({ data, meta, onCommit, readOnly = false }: Props) {
+  const { tool: selectedTool, color, size, zoom, selectedIds, setSelectedIds } =
     useEditorStore();
+  const tool = readOnly ? "pan" : selectedTool;
+
+  // page geometry: CSS size and k = CSS pixels per page unit
+  const cssWidth = meta.width * PX_PER_PT * zoom;
+  const cssHeight = meta.height * PX_PER_PT * zoom;
+  const k = cssWidth / REF_W;
+  const heightUnits = pageHeightUnits(meta.width, meta.height);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<HTMLCanvasElement | null>(null);
@@ -64,20 +131,24 @@ export function CanvasBoard({ data, onCommit }: Props) {
   };
 
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const pxPerUnit = k * dpr; // device pixels per page unit
 
-  // --- rendering ------------------------------------------------------------
+  // --- ink rendering: finished strokes cached, live stroke on top ----------
 
-  const rebuildCache = useCallback(() => {
-    if (!cacheRef.current) cacheRef.current = document.createElement("canvas");
-    const cache = cacheRef.current;
-    cache.width = Math.round(PAGE_W * zoom * dpr);
-    cache.height = Math.round(PAGE_H * zoom * dpr);
-    const ctx = cache.getContext("2d")!;
-    ctx.scale(zoom * dpr, zoom * dpr);
-    for (const s of data.strokes) {
-      if (!erased.current.has(s.id)) drawStroke(ctx, s);
-    }
-  }, [data, zoom, dpr]);
+  const rebuildCacheFrom = useCallback(
+    (d: PageData) => {
+      if (!cacheRef.current) cacheRef.current = document.createElement("canvas");
+      const cache = cacheRef.current;
+      cache.width = Math.round(cssWidth * dpr);
+      cache.height = Math.round(cssHeight * dpr);
+      const ctx = cache.getContext("2d")!;
+      ctx.scale(pxPerUnit, pxPerUnit);
+      for (const s of d.strokes) {
+        if (!erased.current.has(s.id)) drawStroke(ctx, s);
+      }
+    },
+    [cssWidth, cssHeight, dpr, pxPerUnit],
+  );
 
   const paint = useCallback(() => {
     const canvas = canvasRef.current;
@@ -87,25 +158,25 @@ export function CanvasBoard({ data, onCommit }: Props) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(cacheRef.current, 0, 0);
     if (liveStroke.current) {
-      ctx.scale(zoom * dpr, zoom * dpr);
+      ctx.scale(pxPerUnit, pxPerUnit);
       drawStroke(ctx, liveStroke.current);
     }
-  }, [zoom, dpr]);
+  }, [pxPerUnit]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = Math.round(PAGE_W * zoom * dpr);
-    canvas.height = Math.round(PAGE_H * zoom * dpr);
-    rebuildCache();
+    canvas.width = Math.round(cssWidth * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+    rebuildCacheFrom(data);
     paint();
-  }, [data, zoom, dpr, rebuildCache, paint]);
+  }, [data, cssWidth, cssHeight, dpr, rebuildCacheFrom, paint]);
 
   // --- helpers --------------------------------------------------------------
 
   function pagePoint(e: ReactPointerEvent): [number, number] {
     const rect = pageRef.current!.getBoundingClientRect();
-    return [(e.clientX - rect.left) / zoom, (e.clientY - rect.top) / zoom];
+    return [(e.clientX - rect.left) / k, (e.clientY - rect.top) / k];
   }
 
   function selectionBounds() {
@@ -145,7 +216,7 @@ export function CanvasBoard({ data, onCommit }: Props) {
         id: newId("s"),
         tool,
         color,
-        size: tool === "highlighter" ? Math.max(size * 3, 14) : size,
+        size: tool === "highlighter" ? Math.max(size * 3, 16) : size,
         points: [[x, y, e.pressure || 0.5]],
       };
       paint();
@@ -167,10 +238,10 @@ export function CanvasBoard({ data, onCommit }: Props) {
         id: newId("t"),
         x,
         y,
-        w: 240,
-        h: 60,
+        w: 285,
+        h: 72,
         content: "",
-        fontSize: 18,
+        fontSize: 22,
         color,
       };
       onCommit((prev) => ({ ...prev, texts: [...prev.texts, t] }));
@@ -189,13 +260,13 @@ export function CanvasBoard({ data, onCommit }: Props) {
   function eraseAt(x: number, y: number) {
     let changed = false;
     for (const s of data.strokes) {
-      if (!erased.current.has(s.id) && hitStroke(s, x, y, 8)) {
+      if (!erased.current.has(s.id) && hitStroke(s, x, y, 10)) {
         erased.current.add(s.id);
         changed = true;
       }
     }
     if (changed) {
-      rebuildCache();
+      rebuildCacheFrom(data);
       paint();
     }
   }
@@ -238,16 +309,6 @@ export function CanvasBoard({ data, onCommit }: Props) {
         setSelBox({ ...selBoxRef.current, x2: x, y2: y });
       }
     }
-  }
-
-  function rebuildCacheFrom(d: PageData) {
-    if (!cacheRef.current) return;
-    const cache = cacheRef.current;
-    const ctx = cache.getContext("2d")!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cache.width, cache.height);
-    ctx.scale(zoom * dpr, zoom * dpr);
-    for (const s of d.strokes) drawStroke(ctx, s);
   }
 
   function onPointerUp() {
@@ -313,6 +374,7 @@ export function CanvasBoard({ data, onCommit }: Props) {
 
   // Delete selection with keyboard
   useEffect(() => {
+    if (readOnly) return;
     function onKey(e: KeyboardEvent) {
       if (
         (e.key === "Delete" || e.key === "Backspace") &&
@@ -324,6 +386,7 @@ export function CanvasBoard({ data, onCommit }: Props) {
         const ids = new Set(selectedIds);
         setSelectedIds([]);
         onCommit((prev) => ({
+          ...prev,
           strokes: prev.strokes.filter((s) => !ids.has(s.id)),
           texts: prev.texts.filter((t) => !ids.has(t.id)),
         }));
@@ -331,7 +394,7 @@ export function CanvasBoard({ data, onCommit }: Props) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedIds, editingText, onCommit, setSelectedIds]);
+  }, [selectedIds, editingText, onCommit, setSelectedIds, readOnly]);
 
   // ctrl+wheel zoom
   useEffect(() => {
@@ -349,19 +412,27 @@ export function CanvasBoard({ data, onCommit }: Props) {
 
   // --- text boxes -----------------------------------------------------------
 
-  function updateText(id: string, patch: Partial<TextBox>, commit: boolean) {
-    const next = clonePage(previewRef.current ?? data);
-    const t = next.texts.find((t) => t.id === id);
-    if (!t) return;
-    Object.assign(t, patch);
-    if (commit) {
-      // drop empty text boxes on blur
-      if (!t.content.trim()) next.texts = next.texts.filter((x) => x.id !== id);
-      setPreview(null);
-      onCommit(next);
-    } else {
+  // preview: live drag/resize; commit: save (e.g. typing pause);
+  // finish: save and leave edit mode, dropping the box if it's empty
+  function updateText(id: string, patch: Partial<TextBox>, mode: TextChange) {
+    if (mode === "preview") {
+      const next = clonePage(previewRef.current ?? data);
+      const t = next.texts.find((t) => t.id === id);
+      if (!t) return;
+      Object.assign(t, patch);
       setPreview(next);
+      return;
     }
+    const dragged = previewRef.current?.texts.find((t) => t.id === id);
+    const full = { ...(dragged ?? {}), ...patch, id };
+    setPreview(null);
+    onCommit((prev) => {
+      let texts = prev.texts.map((t) => (t.id === id ? { ...t, ...full } : t));
+      if (mode === "finish") {
+        texts = texts.filter((t) => t.id !== id || t.content.trim());
+      }
+      return { ...prev, texts };
+    });
   }
 
   const shown = preview ?? data;
@@ -377,9 +448,10 @@ export function CanvasBoard({ data, onCommit }: Props) {
         <div
           ref={pageRef}
           className="relative bg-white shadow-md"
+          data-page-height-units={heightUnits}
           style={{
-            width: PAGE_W * zoom,
-            height: PAGE_H * zoom,
+            width: cssWidth,
+            height: cssHeight,
             cursor:
               tool === "pan"
                 ? "grab"
@@ -394,10 +466,18 @@ export function CanvasBoard({ data, onCommit }: Props) {
           onPointerUp={onPointerUp}
           onPointerLeave={onPointerUp}
         >
+          <BackgroundLayer
+            meta={meta}
+            pxPerPt={PX_PER_PT * zoom * dpr}
+            cssWidth={cssWidth}
+            cssHeight={cssHeight}
+          />
+          {/* multiply so highlighter ink tints the PDF text under it */}
           <canvas
             ref={canvasRef}
+            data-ink-layer
             className="absolute inset-0"
-            style={{ width: PAGE_W * zoom, height: PAGE_H * zoom }}
+            style={{ width: cssWidth, height: cssHeight, mixBlendMode: "multiply" }}
           />
 
           {/* text boxes */}
@@ -405,14 +485,14 @@ export function CanvasBoard({ data, onCommit }: Props) {
             <TextBoxView
               key={t.id}
               box={t}
-              zoom={zoom}
+              k={k}
               editing={editingText === t.id}
               selected={selectedIds.includes(t.id)}
-              interactive={tool === "text" || tool === "select"}
-              onStartEdit={() => setEditingText(t.id)}
-              onChange={(patch, commit) => {
-                updateText(t.id, patch, commit);
-                if (commit) setEditingText(null);
+              interactive={!readOnly && (tool === "text" || tool === "select")}
+              onStartEdit={() => !readOnly && setEditingText(t.id)}
+              onChange={(patch, mode) => {
+                updateText(t.id, patch, mode);
+                if (mode === "finish") setEditingText(null);
               }}
             />
           ))}
@@ -422,10 +502,10 @@ export function CanvasBoard({ data, onCommit }: Props) {
             <div
               className="absolute border border-blue-500 bg-blue-500/10 pointer-events-none"
               style={{
-                left: Math.min(selBox.x1, selBox.x2) * zoom,
-                top: Math.min(selBox.y1, selBox.y2) * zoom,
-                width: Math.abs(selBox.x2 - selBox.x1) * zoom,
-                height: Math.abs(selBox.y2 - selBox.y1) * zoom,
+                left: Math.min(selBox.x1, selBox.x2) * k,
+                top: Math.min(selBox.y1, selBox.y2) * k,
+                width: Math.abs(selBox.x2 - selBox.x1) * k,
+                height: Math.abs(selBox.y2 - selBox.y1) * k,
               }}
             />
           )}
@@ -435,10 +515,10 @@ export function CanvasBoard({ data, onCommit }: Props) {
             <div
               className="absolute border-2 border-blue-500 border-dashed pointer-events-none"
               style={{
-                left: (selB.minX - 4) * zoom,
-                top: (selB.minY - 4) * zoom,
-                width: (selB.maxX - selB.minX + 8) * zoom,
-                height: (selB.maxY - selB.minY + 8) * zoom,
+                left: (selB.minX - 5) * k,
+                top: (selB.minY - 5) * k,
+                width: (selB.maxX - selB.minX + 10) * k,
+                height: (selB.maxY - selB.minY + 10) * k,
               }}
             />
           )}
@@ -450,7 +530,7 @@ export function CanvasBoard({ data, onCommit }: Props) {
 
 function TextBoxView({
   box,
-  zoom,
+  k,
   editing,
   selected,
   interactive,
@@ -458,12 +538,12 @@ function TextBoxView({
   onChange,
 }: {
   box: TextBox;
-  zoom: number;
+  k: number; // CSS pixels per page unit
   editing: boolean;
   selected: boolean;
   interactive: boolean;
   onStartEdit: () => void;
-  onChange: (patch: Partial<TextBox>, commit: boolean) => void;
+  onChange: (patch: Partial<TextBox>, mode: TextChange) => void;
 }) {
   const dragRef = useRef<{
     mode: "move" | "resize";
@@ -475,6 +555,24 @@ function TextBoxView({
     bh: number;
   } | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  // typed text is saved on blur and also after a typing pause, so closing
+  // the tab mid-sentence doesn't lose it
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Grow the box to fit what's typed; returns the height in page units.
+  function fitToContent(el: HTMLTextAreaElement) {
+    el.style.height = "auto";
+    const h = Math.max(box.h, Math.ceil(el.scrollHeight / k) + 4);
+    el.style.height = "";
+    if (wrapRef.current) wrapRef.current.style.height = `${h * k}px`;
+    return h;
+  }
+  useEffect(() => {
+    return () => {
+      if (typingTimer.current) clearTimeout(typingTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!editing) return;
@@ -500,14 +598,14 @@ function TextBoxView({
     const d = dragRef.current;
     if (!d) return;
     e.stopPropagation();
-    const dx = (e.clientX - d.x) / zoom;
-    const dy = (e.clientY - d.y) / zoom;
+    const dx = (e.clientX - d.x) / k;
+    const dy = (e.clientY - d.y) / k;
     if (d.mode === "move") {
-      onChange({ x: d.bx + dx, y: d.by + dy }, false);
+      onChange({ x: d.bx + dx, y: d.by + dy }, "preview");
     } else {
       onChange(
-        { w: Math.max(60, d.bw + dx), h: Math.max(30, d.bh + dy) },
-        false,
+        { w: Math.max(70, d.bw + dx), h: Math.max(36, d.bh + dy) },
+        "preview",
       );
     }
   }
@@ -516,19 +614,29 @@ function TextBoxView({
     if (!dragRef.current) return;
     e.stopPropagation();
     dragRef.current = null;
-    onChange({}, true);
+    onChange({}, "commit");
   }
+
+  // Same font, line height and padding as drawTextBox, so screen = export.
+  const textStyle = {
+    fontSize: box.fontSize * k,
+    color: box.color,
+    lineHeight: 1.3,
+    fontFamily: "Arial, sans-serif",
+    padding: TEXT_PAD * k,
+  };
 
   return (
     <div
+      ref={wrapRef}
       className={`absolute group ${
         editing || selected ? "ring-1 ring-blue-400" : ""
       } ${interactive ? "" : "pointer-events-none"}`}
       style={{
-        left: box.x * zoom,
-        top: box.y * zoom,
-        width: box.w * zoom,
-        height: box.h * zoom,
+        left: box.x * k,
+        top: box.y * k,
+        width: box.w * k,
+        height: box.h * k,
       }}
       onPointerDown={(e) => {
         if (interactive) e.stopPropagation();
@@ -539,24 +647,29 @@ function TextBoxView({
         <textarea
           ref={taRef}
           defaultValue={box.content}
-          onBlur={(e) => onChange({ content: e.target.value }, true)}
-          className="w-full h-full resize-none bg-transparent outline-none p-1"
-          style={{
-            fontSize: box.fontSize * zoom,
-            color: box.color,
-            lineHeight: 1.3,
-            fontFamily: "Arial, sans-serif",
+          onChange={(e) => {
+            const content = e.target.value;
+            const h = fitToContent(e.target);
+            if (typingTimer.current) clearTimeout(typingTimer.current);
+            typingTimer.current = setTimeout(
+              () => onChange({ content, h }, "commit"),
+              TYPING_COMMIT_MS,
+            );
           }}
+          onBlur={(e) => {
+            if (typingTimer.current) clearTimeout(typingTimer.current);
+            onChange(
+              { content: e.target.value, h: fitToContent(e.target) },
+              "finish",
+            );
+          }}
+          className="w-full h-full resize-none bg-transparent outline-none"
+          style={textStyle}
         />
       ) : (
         <div
-          className="w-full h-full whitespace-pre-wrap break-words p-1 overflow-hidden"
-          style={{
-            fontSize: box.fontSize * zoom,
-            color: box.color,
-            lineHeight: 1.3,
-            fontFamily: "Arial, sans-serif",
-          }}
+          className="w-full h-full whitespace-pre-wrap break-words overflow-hidden"
+          style={textStyle}
           onPointerDown={(e) => interactive && startDrag(e, "move")}
           onPointerMove={onDrag}
           onPointerUp={endDrag}

@@ -64,9 +64,12 @@ Next.js and Convex (with Convex Auth) are already set up. Everything else below 
 | Page ordering | fractional-indexing | Reorder by updating one row, not all | To install |
 | PDF export | jsPDF | Render pages at 2–3x and build the PDF in order | To install |
 | AI SDK | Vercel AI SDK (ai + @ai-sdk/google + @ai-sdk/groq) | One API for chat, streaming, generateObject | To install |
-| LLM + vision | Gemini Flash (free tier) | Handwriting OCR, chat, quiz, summary, refine | API key needed |
-| Embeddings | Gemini Embedding (free tier) | All vectors; never mixed with another model | API key needed |
-| LLM fallback | Groq (free tier) | Text-only fallback when Gemini rate-limits | API key needed |
+| LLM (text) | Groq `openai/gpt-oss-120b` (free tier) | Chat, quiz, summary, refine | Done |
+| Vision OCR | Groq `qwen/qwen3.8-27b` (free tier) | Handwriting and scanned-PDF OCR | Done |
+| Embeddings | Gemini Embedding 2 (`gemini-embedding-2`, 768 dims, free tier) | All vectors; never mixed with another model | Done |
+| LLM fallback | Next Groq model, then Gemini `gemini-3.8-flash` | Only when every earlier model is rate-limited; add OpenRouter etc. in `convex/ai/models.ts` | Done |
+| PDF | pdfjs-dist 6.3 | Render PDF pages, read the text layer | Done |
+| Queue | @convex-dev/workpool | Throttled indexing (2 at a time, retry on 429) | Done |
 | RAG | @convex-dev/rag | Chunking, embedding, namespaces, filtered search | To install |
 | Chat agent | @convex-dev/agent | Streaming chat, threads, message history | To install |
 | Markdown + math | react-markdown + remark-math + rehype-katex + katex | Render AI answers with formulas | To install |
@@ -76,7 +79,7 @@ Next.js and Convex (with Convex Auth) are already set up. Everything else below 
 
 **Key rules**
 
-- Embeddings come from Gemini only. If we fell back to another embedding model, its vectors would not match the stored ones and search would break. Only the text LLM falls back to Groq.
+- Embeddings come from Gemini only. If we fell back to another embedding model, its vectors would not match the stored ones and search would break. LLM calls go to Groq; the model chain in `convex/ai/models.ts` falls back between models only on rate limits.
 - The Convex `vectorIndex` dimensions must match the Gemini embedding output dimension exactly. We fix this to one value (768) and use it everywhere.
 - The free tier lets Google use inputs for training, so demo with sample notes, not private data.
 
@@ -215,16 +218,18 @@ The top row runs in the background after each save. The bottom row runs on every
 
 **Indexing, step by step**
 
-1. On save, the client renders the page to a PNG (white background, cropped to the ink, about 1500 px wide) and uploads it to Convex storage. Rendering happens in the browser because Convex actions have no canvas.
-2. The save mutation stores the stroke data and a `contentHash`, then schedules the indexing action.
-3. The action compares the hash with `pageExtractions`. If it is the same, it stops with zero API calls.
+Autosave and indexing are decoupled, so steady handwriting doesn't burn the free-tier quota. Autosave (every ~1.5 s) stores the page, a thumbnail, and two hashes: `contentHash` (strokes + text) and `strokesHash` (handwriting only), plus the typed text. Indexing runs only after ~45 s idle, on page switch / leaving the project, when a stale page is opened, or on **Index now**. Each page shows its status ("AI is up to date" / "Reading page…" / "Not read yet" / "Reading failed").
+
+1. On an index trigger, the client flushes the save, then — only if the handwriting changed since the last OCR — renders the strokes (white background, cropped to the ink, ~1500 px wide) and uploads it. Rendering happens in the browser because Convex actions have no canvas.
+2. `indexing.request` checks `contentHash` against `pageExtractions`: if current, it stops with zero API calls. Otherwise it schedules the action with a 2 s server-side debounce (a newer request cancels the pending job).
+3. The action reuses the previous OCR when `strokesHash` is unchanged, so editing a text box never triggers a Vision call. Hashes use a canonical (sorted-key) form because Convex doesn't preserve object key order.
 4. Gemini Vision reads the image and returns zod-validated JSON: `{ text, diagrams[], formulas[], topics[] }`. Typed text boxes are added directly, with no OCR.
 5. The RAG component indexes the text with namespace = projectId and key = pageId, so re-indexing replaces the page's old chunks. Deleting a page deletes its chunks.
 
 **Answering, step by step**
 
 1. **Page scope:** the page's full extracted text is sent directly, since it is small. **Project scope:** vector search returns the top 8 chunks in the project namespace. **Selection:** the lasso image and its typed text are sent directly.
-2. If the best similarity score is under the threshold (start around 0.6–0.7 and tune it on real notes), the app replies that the notes don't cover this, without calling the LLM.
+2. Notes are embedded as `RETRIEVAL_DOCUMENT` and questions as `RETRIEVAL_QUERY`, and each chunk is prefixed with its page title and topic tags. Two score bands (in `convex/rag.ts`): below **0.66** the app replies that the notes don't cover this, without calling the LLM; between **0.66 and 0.74** the LLM gets the chunks with an instruction to reply "not in your notes" if they don't actually answer it; above that it answers normally. Measured so far: an on-topic question scored 0.72, "What is Kubernetes?" 0.54. Keep tuning on real handwritten pages.
 3. Otherwise Gemini answers with a strict prompt: use only the given notes, cite pages as \[Page N\], and say so when something is missing.
 4. Summaries, quizzes, flashcards and revision sheets on project scope use **all** page extractions instead of top-k, because they need full coverage. If a project is too large for one call, it is processed page by page and merged.
 
@@ -452,45 +457,73 @@ Phase 2 is the critical one: nothing in Phase 3 or 4 is trustworthy until ground
 
 ### Phase 0 — Setup and foundation
 
-- [ ] Install all packages and shadcn components (see Setup)
-- [ ] Add `convex/convex.config.ts` with the RAG and agent components
-- [ ] Write `convex/schema.ts` and push
-- [ ] Set Gemini and Groq keys in each dev deployment's Convex env
-- [ ] App shell: protected `(app)` layout, top bar, sign-out, Sonner toaster, light/dark theme
-- [ ] Route stubs: dashboard, project editor, quiz, flashcards, progress
-- [ ] `convex/ai/models.ts` with a Gemini call and Groq fallback, tested with one "hello" prompt
+- [x] Install all packages (UI is hand-built with Tailwind; shadcn/ui not installed)
+- [x] Convex Auth: email/password + Google (Google needs the Convex callback URL added in Google Cloud console)
+- [x] Add `convex/convex.config.ts` with the RAG and agent components
+- [x] Write `convex/schema.ts` and push
+- [x] Set Gemini and Groq keys in each dev deployment's Convex env
+- [x] App shell: protected routes, top bar, sign-out, Sonner toaster
+- [ ] Light/dark theme
+- [x] Route stubs: dashboard, project editor, quiz, flashcards, progress
+- [x] `convex/ai/models.ts` with a Gemini call and Groq fallback, tested with one "hello" prompt
 
 **Exit:** everyone can pull, run `npm run dev` + `npx convex dev`, sign in and see an empty dashboard.
 
 ### Phase 1 — Canvas editor, projects and PDF
 
-- [ ] Projects CRUD in Convex plus the dashboard grid (create, rename, delete with confirmation, search)
-- [ ] Pages CRUD plus the sidebar: add, rename, delete, switch, keyboard shortcuts
-- [ ] Drag-to-reorder with @dnd-kit and fractional-indexing
-- [ ] Canvas engine in `lib/canvas`: Pointer Events, perfect-freehand strokes, render loop with an offscreen cache
-- [ ] Tools: pen, highlighter, stroke eraser, colour and size, pan, zoom
-- [ ] Text tool: place, edit, move, resize, delete
-- [ ] Select tool: lasso or box, then move or delete
-- [ ] Undo/redo history in zustand
-- [ ] Autosave (about 1.5 s debounce), content hash, point simplification, file-storage fallback for big pages
-- [ ] Thumbnails generated on save
-- [ ] PDF export with jsPDF, in page order
+- [x] Projects CRUD in Convex plus the dashboard grid (create, rename, delete with confirmation, search)
+- [x] Pages CRUD plus the sidebar: add, rename, delete, switch, keyboard shortcuts
+- [x] Drag-to-reorder with @dnd-kit and fractional-indexing
+- [x] Canvas engine in `lib/canvas`: Pointer Events, perfect-freehand strokes, render loop with an offscreen cache
+- [x] Tools: pen, highlighter, stroke eraser, colour and size, pan, zoom
+- [x] Text tool: place, edit, move, resize, delete
+- [x] Select tool: lasso or box, then move or delete
+- [x] Undo/redo history in zustand
+- [x] Autosave (about 1.5 s debounce), content hash, point simplification, file-storage fallback for big pages
+- [x] Thumbnails generated on save
+- [x] PDF export with jsPDF, in page order
 
 **Exit:** create a 5-page project with handwriting and text, reorder it, refresh, everything is intact, and the PDF matches the screen.
 
 ### Phase 2 — RAG pipeline and grounded chat
 
-- [ ] Client renders the page PNG on save and uploads it to Convex storage
-- [ ] Indexing action: hash check, Gemini Vision extraction to zod JSON, save to `pageExtractions`
-- [ ] RAG component indexing: namespace per project, key per page, `pageId` filter; delete chunks with the page
-- [ ] "View extracted text" per page, so users can check what the AI read
-- [ ] AI panel UI: chat, scope toggle (page / project), streamed answers with markdown + KaTeX
-- [ ] Retrieval with a similarity threshold and the "not in your notes" path
-- [ ] Strict grounding prompt with page citations; clickable source chips that jump to the page
-- [ ] Chat history saved per project with @convex-dev/agent
-- [ ] Tune the threshold on 3–4 real handwritten pages
+- [x] Client renders the handwriting PNG on index trigger (idle / page switch / Index now), not on every save, and uploads it to Convex storage
+- [x] Indexing action: hash check, Gemini Vision extraction to zod JSON, save to `pageExtractions`
+- [x] RAG component indexing: namespace per project, key per page, `pageId` filter; delete chunks with the page
+- [x] "View extracted text" per page, so users can check what the AI read
+- [x] AI panel UI: chat, scope toggle (page / project), streamed answers with markdown + KaTeX
+- [x] Retrieval with a similarity threshold and the "not in your notes" path
+- [x] Strict grounding prompt with page citations; clickable source chips that jump to the page
+- [x] Chat history saved per project with @convex-dev/agent
+- [ ] Tune the threshold on 3–4 real handwritten pages (bands set from first measurements; see Answering)
 
 **Exit (grounding gate):** answers cite the right pages, an off-topic question gets "not in your notes", and page vs project scope give visibly different answers.
+
+### Phase 2.5 — PDF import and groups (core, added Oct 11)
+
+Plan: `docs/migration-plan-pdf-groups.md`. Pages are a background layer (blank, ruled/grid/dotted, or a PDF page) plus an ink layer, in page-width units (width = 1000) with a physical size in PDF points.
+
+**Part A: PDF import and annotation**
+- [x] Schema: `sources`; page background/template/source/size/inkHash; extraction sourceText/annotationText/method
+- [x] Migrate existing pages to page-width coordinates (idempotent, extraction hashes carried over, no re-OCR)
+- [x] Import PDF (max 25 MB, 100 pages): stored once (reused by SHA-256), one page row per PDF page, insert after the current page
+- [x] pdf.js background layer; all tools work on PDF pages; pixel-checked alignment at 50% and 150%
+- [x] Text layer extracted locally (no AI call); scanned pages rendered and OCR'd once by vision; progress "Indexed n/N"
+- [x] Highlights on PDF pages resolved to the underlying text-layer text (no AI call); handwriting OCR'd separately
+- [x] sourceHash / inkHash: annotating never re-processes the PDF text; throttled workpool queue
+- [x] Export: background + ink per page at 2.5 px/pt, each page keeps its size
+- [x] Citations show the file name ("Page 7 · scanned-recovery.pdf"); "View extracted text" splits PDF text and annotations
+- [ ] Optional: text-snap highlighter while drawing; pdf-lib export that keeps the original text selectable
+
+**Part B: groups**
+- [x] `groups`, `groupMembers`, `groupItems`, `groupCollections`, `reports`, `groupThreads`; snapshots are hidden read-only projects
+- [x] `requireGroupRole(ctx, groupId, minRole)` in every group function (42/42 server-side permission checks pass)
+- [x] Join modes (open / approval / invite), public/private, invite link and code
+- [x] Submit notebook or single PDF as a snapshot (terms notice); owner/curator auto-approved; re-publish replaces the copy
+- [x] Approve/reject, remove, pin, collections, reports; curator vs owner limits; ownership transfer before leaving
+- [x] Fork: PDF files shared, ink private, extractions reused (embeddings only, no OCR)
+- [x] Group library chat with page + item citations; members' forks and annotations never indexed
+- [x] UI: groups list/discover, create dialog, group tabs (Library, Members, Pending, Settings), item viewer, join page, share dialog
 
 ### Phase 3 — Core AI features
 

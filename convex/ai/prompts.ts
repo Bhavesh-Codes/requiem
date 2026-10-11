@@ -6,13 +6,22 @@ Transcribe faithfully; do not add facts that are not on the page. Return:
 - topics: 1-5 short topic tags for what this page covers (e.g. "normalization", "B-trees").
 If the page is blank or unreadable, return empty fields.`;
 
+export const SCANNED_PAGE_PROMPT = `This image is one page of a scanned document (printed or typed text, possibly with figures).
+Transcribe it faithfully; do not summarise or add facts. Return:
+- text: all text in reading order, as markdown (keep headings, lists and table structure).
+- diagrams: one entry per figure or chart, describing what it shows in words, including its labels.
+- formulas: every formula or equation, in LaTeX.
+- topics: 1-5 short topic tags for what this page covers.
+If the page is blank or unreadable, return empty fields.`;
+
 export const NOT_IN_NOTES =
   "I couldn't find this in your notes. Try rephrasing, or ask me to explain it from general knowledge (it'll be clearly labelled as not from your notes).";
 
 export function groundedInstructions(notes: string, borderline: boolean) {
   return `You are a study assistant answering ONLY from the student's own notes below.
 Rules:
-- Use only these notes. Do not add outside knowledge unless the student explicitly asks for a general-knowledge explanation; if they do, start that part with "**General knowledge (not from your notes):**".
+- Use only the notes inside <notes>. Earlier messages in the conversation are context for what the student means, never a source of facts.
+- Do not add outside knowledge unless the student explicitly asks for a general-knowledge explanation; if they do, start that part with "**General knowledge (not from your notes):**".
 - Cite the page for every fact, inline, exactly like [Page 3]. Only cite pages that appear below.
 - If the notes only partly cover the question, answer the covered part and say what's missing.
 ${
@@ -25,6 +34,27 @@ ${
 ${notes}
 </notes>`;
 }
+
+export function groupLibraryInstructions(notes: string, borderline: boolean) {
+  return `You are a study assistant answering ONLY from a study group's shared library below.
+Rules:
+- Use only the material inside <library>. Earlier messages are context for what the student means, never a source of facts.
+- Do not add outside knowledge unless the student explicitly asks for a general-knowledge explanation; if they do, start that part with "**General knowledge (not from the library):**".
+- Cite every fact with the label shown above the material it came from, copied exactly, e.g. [Page 3 · DBMS Notes]. Only cite labels that appear below.
+- If the library only partly covers the question, answer the covered part and say what's missing.
+${
+  borderline
+    ? `- The retrieved material may not be relevant. If it does not actually answer the question, reply with exactly this sentence and nothing else: "${NOT_IN_LIBRARY}"\n`
+    : ""
+}- Use markdown. Write math in LaTeX ($...$ or $$...$$). Be concise.
+
+<library>
+${notes}
+</library>`;
+}
+
+export const NOT_IN_LIBRARY =
+  "I couldn't find this in the group library. Try rephrasing, or check your own notes.";
 
 export const SUMMARY_PROMPT = `Summarise the student's notes below. Output markdown with exactly these sections:
 ## Overview — 2-3 sentences

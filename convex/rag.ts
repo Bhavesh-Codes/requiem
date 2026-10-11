@@ -4,7 +4,8 @@ import { MutationCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { geminiEmbedding, EMBEDDING_DIMENSIONS } from "./ai/models";
 
-export type PageEntryMetadata = { pageId: string };
+// itemId is set for entries in a group library namespace
+export type PageEntryMetadata = { pageId: string; itemId?: string };
 
 // One namespace per project, one entry per page (key = pageId).
 // Chunks are embedded by us (RETRIEVAL_DOCUMENT) and queries too (RETRIEVAL_QUERY);

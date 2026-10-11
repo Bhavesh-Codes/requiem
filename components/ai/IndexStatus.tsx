@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { Check, Loader2, CircleAlert, RefreshCw, ScanText, X } from "lucide-react";
 import { Markdown } from "./Markdown";
 
 type Status = FunctionReturnType<typeof api.indexing.status>;
+
+const STUCK_AFTER_MS = 3 * 60_000;
 
 // Shows whether the AI has read the latest version of the page.
 export function IndexStatus({
@@ -17,7 +19,20 @@ export function IndexStatus({
   onIndexNow: () => void;
 }) {
   const [showText, setShowText] = useState(false);
+  // a run that died (deploy, timeout) would otherwise read "Reading…" forever
+  const [stuckFor, setStuckFor] = useState<number | null>(null);
+  const requestedAt = status?.state === "indexing" ? status.requestedAt : null;
+  useEffect(() => {
+    if (!requestedAt) return;
+    const wait = requestedAt + STUCK_AFTER_MS - Date.now();
+    const id = setTimeout(() => setStuckFor(requestedAt), Math.max(0, wait));
+    return () => clearTimeout(id);
+  }, [requestedAt]);
   if (!status || status.state === "empty") return null;
+  const state =
+    status.state === "indexing" && requestedAt !== null && stuckFor === requestedAt
+      ? "stuck"
+      : status.state;
 
   const chip = {
     indexed: {
@@ -40,7 +55,12 @@ export function IndexStatus({
       label: "Reading failed",
       cls: "text-red-700 bg-red-50 border-red-200",
     },
-  }[status.state];
+    stuck: {
+      icon: <CircleAlert size={12} />,
+      label: "Reading is taking too long",
+      cls: "text-amber-700 bg-amber-50 border-amber-200",
+    },
+  }[state];
 
   return (
     <div className="flex items-center gap-1.5 text-xs">
@@ -50,12 +70,12 @@ export function IndexStatus({
       >
         {chip.icon} {chip.label}
       </span>
-      {(status.state === "stale" || status.state === "failed") && (
+      {(state === "stale" || state === "failed" || state === "stuck") && (
         <button
           onClick={onIndexNow}
           className="rounded-full border border-zinc-300 bg-white px-2 py-1 hover:bg-zinc-100"
         >
-          {status.state === "failed" ? "Retry" : "Index now"}
+          {state === "stale" ? "Index now" : "Retry"}
         </button>
       )}
       {status.text !== null && (
@@ -91,12 +111,36 @@ export function IndexStatus({
                 <X size={18} />
               </button>
             </div>
-            <div className="overflow-y-auto px-5 py-4 text-sm">
-              {status.text ? (
-                <Markdown>{status.text}</Markdown>
-              ) : (
-                <p className="text-zinc-400">Nothing readable on this page.</p>
+            <div className="overflow-y-auto px-5 py-4 text-sm flex flex-col gap-5">
+              {status.sourceText !== null && (
+                <section>
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">
+                    From the PDF ·{" "}
+                    {status.method === "vision" ? "read by AI (scanned page)" : "text layer (no AI)"}
+                  </h4>
+                  {status.sourceText.trim() ? (
+                    <Markdown>{status.sourceText}</Markdown>
+                  ) : (
+                    <p className="text-zinc-400">No text on this PDF page.</p>
+                  )}
+                </section>
               )}
+              <section>
+                {status.sourceText !== null && (
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">
+                    Your annotations
+                  </h4>
+                )}
+                {(status.sourceText !== null ? status.annotationText : status.text)?.trim() ? (
+                  <Markdown>
+                    {(status.sourceText !== null ? status.annotationText : status.text) ?? ""}
+                  </Markdown>
+                ) : (
+                  <p className="text-zinc-400">
+                    {status.sourceText !== null ? "No annotations yet." : "Nothing readable on this page."}
+                  </p>
+                )}
+              </section>
             </div>
           </div>
         </div>

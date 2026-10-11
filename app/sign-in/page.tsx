@@ -16,6 +16,12 @@ function GoogleIcon() {
   );
 }
 
+// Only same-site paths, so the redirect can't send people elsewhere.
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+}
+
 export default function SignInPage() {
   const { signIn } = useAuthActions();
   const router = useRouter();
@@ -29,7 +35,7 @@ export default function SignInPage() {
     formData.set("flow", flow);
     try {
       await signIn("password", formData);
-      router.replace("/dashboard");
+      router.replace(nextPath());
     } catch {
       toast.error(
         flow === "signIn"
@@ -54,7 +60,7 @@ export default function SignInPage() {
         </p>
         <button
           type="button"
-          onClick={() => void signIn("google", { redirectTo: "/dashboard" })}
+          onClick={() => void signIn("google", { redirectTo: nextPath() })}
           className="w-full flex items-center justify-center gap-2 rounded-lg border border-zinc-300 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
         >
           <GoogleIcon /> Continue with Google

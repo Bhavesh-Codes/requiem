@@ -1,3 +1,17 @@
+export {
+  REF_W,
+  A4,
+  emptyPage,
+  pageHeightUnits,
+  upgradePageData,
+  type Stroke,
+  type TextBox,
+  type PageData,
+  type Background,
+  type Template,
+} from "@/convex/lib/pageData";
+import type { PageData } from "@/convex/lib/pageData";
+
 export type Tool =
   | "pen"
   | "highlighter"
@@ -6,35 +20,19 @@ export type Tool =
   | "select"
   | "pan";
 
-export interface Stroke {
-  id: string;
-  tool: "pen" | "highlighter";
-  color: string;
-  size: number;
-  points: [number, number, number][]; // x, y, pressure
+// What the editor needs to know about a page's geometry and background.
+export interface PageMeta {
+  width: number; // PDF points
+  height: number;
+  background: "blank" | "pdf";
+  template?: "ruled" | "grid" | "dotted";
+  sourceUrl?: string | null; // the PDF file, for pdf backgrounds
+  sourcePageIndex?: number;
+  sourceHash?: string;
 }
 
-export interface TextBox {
-  id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  content: string;
-  fontSize: number;
-  color: string;
-}
-
-export interface PageData {
-  strokes: Stroke[];
-  texts: TextBox[];
-}
-
-// A4 ratio page in page-space units
-export const PAGE_W = 840;
-export const PAGE_H = 1188;
-
-export const EMPTY_PAGE: PageData = { strokes: [], texts: [] };
+// CSS pixels per PDF point at 100% zoom.
+export const PX_PER_PT = 96 / 72;
 
 export function clonePage(d: PageData): PageData {
   return JSON.parse(JSON.stringify(d));

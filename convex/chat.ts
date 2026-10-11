@@ -18,8 +18,8 @@ import {
 import { embed } from "ai";
 import { requireProject, requireUser } from "./helpers";
 import {
-  gemini,
-  groqModel,
+  primaryTextModel,
+  withTextModel,
   isRateLimit,
   geminiEmbedding,
   embeddingOptions,
@@ -29,7 +29,7 @@ import { rag, SCORE_LOW, SCORE_HIGH, TOP_K } from "./rag";
 
 const tutor = new Agent(components.agent, {
   name: "Study assistant",
-  languageModel: gemini(),
+  languageModel: primaryTextModel(),
 });
 
 const scopeValidator = v.union(v.literal("page"), v.literal("project"));
@@ -211,39 +211,37 @@ export const answer = internalAction({
       }
     }
 
-    const run = async (useFallback: boolean) => {
-      const fallback = useFallback ? groqModel() : null;
-      const result = await tutor.streamText(
-        ctx,
-        { threadId: args.threadId },
-        {
-          promptMessageId: args.promptMessageId,
-          instructions: groundedInstructions(notes, borderline),
-          ...(fallback ? { model: fallback } : {}),
-        },
-        {
-          saveStreamDeltas: true,
-          contextOptions: { recentMessages: 6 },
-        },
-      );
-      await result.consumeStream();
-      // surface provider errors that consumeStream swallows
-      await result.text;
-    };
-
     try {
-      await run(false);
-    } catch (err) {
-      if (isRateLimit(err) && groqModel()) {
-        await run(true);
-      } else {
-        console.error("answer failed", err);
-        await reply(
-          isRateLimit(err)
-            ? "The AI is rate-limited right now. Please try again in a minute."
-            : "Something went wrong while answering. Please try again.",
+      await withTextModel(async ({ model, providerOptions }) => {
+        const result = await tutor.streamText(
+          ctx,
+          { threadId: args.threadId },
+          {
+            promptMessageId: args.promptMessageId,
+            // explicit, so the question is sent even with no history context
+            prompt: args.prompt,
+            instructions: groundedInstructions(notes, borderline),
+            model,
+            providerOptions,
+          },
+          {
+            saveStreamDeltas: true,
+            // Earlier answers can mention other pages; a page-scope answer
+            // must not see them, or it leaks content from outside the page.
+            contextOptions: { recentMessages: args.scope === "page" ? 0 : 4 },
+          },
         );
-      }
+        await result.consumeStream();
+        // surface provider errors that consumeStream swallows
+        await result.text;
+      });
+    } catch (err) {
+      console.error("answer failed", err);
+      await reply(
+        isRateLimit(err)
+          ? "The AI is rate-limited right now. Please try again in a minute."
+          : "Something went wrong while answering. Please try again.",
+      );
     }
     return null;
   },

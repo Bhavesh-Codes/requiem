@@ -16,7 +16,9 @@ import {
   Pencil,
   LogOut,
   FileText,
+  Users,
 } from "lucide-react";
+import Link from "next/link";
 
 function Dashboard() {
   const router = useRouter();
@@ -69,6 +71,12 @@ function Dashboard() {
             className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
           />
         </div>
+        <Link
+          href="/groups"
+          className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50"
+        >
+          <Users size={15} /> Groups
+        </Link>
         <button
           onClick={() => setCreating(true)}
           className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm text-white hover:bg-zinc-700"

@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 function RedirectToSignIn() {
   const router = useRouter();
   useEffect(() => {
-    router.replace("/sign-in");
+    // come back here (e.g. an invite link) after signing in
+    const next = window.location.pathname + window.location.search;
+    router.replace(`/sign-in?next=${encodeURIComponent(next)}`);
   }, [router]);
   return null;
 }

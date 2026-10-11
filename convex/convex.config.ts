@@ -2,6 +2,7 @@ import { defineApp } from "convex/server";
 import { v } from "convex/values";
 import rag from "@convex-dev/rag/convex.config";
 import agent from "@convex-dev/agent/convex.config";
+import workpool from "@convex-dev/workpool/convex.config";
 
 const app = defineApp({
   env: {
@@ -11,4 +12,6 @@ const app = defineApp({
 });
 app.use(rag);
 app.use(agent);
+// throttled queue for page indexing (OCR + embeddings)
+app.use(workpool, { name: "indexPool" });
 export default app;

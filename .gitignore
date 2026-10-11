@@ -46,3 +46,6 @@ next-env.d.ts
 
 # misnamed env file with deploy key
 env.local
+
+# generated from pdfjs-dist by scripts/copy-pdf-worker.mjs
+public/pdf.worker.min.mjs

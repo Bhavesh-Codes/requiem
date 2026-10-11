@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { generateKeyBetween } from "fractional-indexing";
@@ -20,7 +20,8 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Plus, Pencil, Trash2, FileText } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { renderPdfPageCached } from "@/lib/pdf/pdf";
 import { PromptDialog } from "@/components/PromptDialog";
 
 export interface PageSummary {
@@ -28,7 +29,34 @@ export interface PageSummary {
   title: string;
   order: string;
   thumbnailUrl: string | null;
+  background: "blank" | "pdf";
+  sourceName: string | null;
+  sourceUrl?: string | null;
+  sourcePageIndex?: number;
 }
+
+// Unsaved PDF pages have no stored thumbnail yet: render one from the PDF.
+function PdfThumb({ url, index }: { url: string; index: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let cancelled = false;
+    renderPdfPageCached(url, index, 0.25)
+      .then((src) => {
+        const el = ref.current;
+        if (cancelled || !el) return;
+        el.width = src.width;
+        el.height = src.height;
+        el.getContext("2d")!.drawImage(src, 0, 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [url, index]);
+  return <canvas ref={ref} className="w-full h-full object-contain" />;
+}
+
+type Template = "none" | "ruled" | "grid" | "dotted";
 
 function SortablePage({
   page,
@@ -62,10 +90,20 @@ function SortablePage({
         active ? "bg-zinc-900/5 ring-2 ring-zinc-900" : "hover:bg-zinc-100"
       }`}
     >
-      <div className="aspect-[840/1188] bg-white border border-zinc-200 rounded overflow-hidden flex items-center justify-center">
+      <div className="relative aspect-[1/1.414] bg-white border border-zinc-200 rounded overflow-hidden flex items-center justify-center">
+        {page.background === "pdf" && (
+          <span
+            className="absolute top-1 left-1 rounded bg-red-600/90 px-1 text-[9px] font-semibold text-white"
+            title={page.sourceName ?? "PDF page"}
+          >
+            PDF
+          </span>
+        )}
         {page.thumbnailUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={page.thumbnailUrl} alt="" className="w-full h-full object-cover" draggable={false} />
+          <img src={page.thumbnailUrl} alt="" className="w-full h-full object-contain" draggable={false} />
+        ) : page.background === "pdf" && page.sourceUrl ? (
+          <PdfThumb url={page.sourceUrl} index={page.sourcePageIndex ?? 0} />
         ) : (
           <FileText size={18} className="text-zinc-300" />
         )}
@@ -128,6 +166,8 @@ export function PageSidebar({
   );
   const [confirmDelete, setConfirmDelete] = useState<PageSummary | null>(null);
   const [renaming, setRenaming] = useState<PageSummary | null>(null);
+  const [template, setTemplate] = useState<Template>("none");
+  const sources = useQuery(api.sources.listForProject, { projectId });
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -141,7 +181,11 @@ export function PageSidebar({
     } else {
       order = generateKeyBetween(pages[pages.length - 1]?.order ?? null, null);
     }
-    const id = await createPage({ projectId, order });
+    const id = await createPage({
+      projectId,
+      order,
+      template: template === "none" ? undefined : template,
+    });
     onSelect(id);
   }
 
@@ -177,6 +221,39 @@ export function PageSidebar({
           End
         </button>
       </div>
+      <div className="px-2 pb-2 border-b border-zinc-200">
+        <select
+          value={template}
+          onChange={(e) => setTemplate(e.target.value as Template)}
+          aria-label="Paper for new pages"
+          className="w-full rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-xs text-zinc-600"
+        >
+          <option value="none">Plain paper</option>
+          <option value="ruled">Ruled paper</option>
+          <option value="grid">Grid paper</option>
+          <option value="dotted">Dotted paper</option>
+        </select>
+      </div>
+      {sources && sources.length > 0 && (
+        <div className="px-2 py-1.5 border-b border-zinc-200 flex flex-col gap-1">
+          {sources.map((s) => (
+            <div key={s._id} className="text-[10px] text-zinc-500" title={s.name}>
+              <div className="truncate font-medium text-zinc-700">{s.name}</div>
+              <div className={s.failed ? "text-red-600" : ""}>
+                {s.indexed >= s.pageCount
+                  ? `Indexed ${s.pageCount}/${s.pageCount}`
+                  : `Indexed ${s.indexed}/${s.pageCount}${s.failed ? ` · ${s.failed} failed` : ""}`}
+              </div>
+              <div className="h-1 rounded bg-zinc-100 mt-0.5 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${(100 * s.indexed) / Math.max(1, s.pageCount)}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={pages.map((p) => p._id)} strategy={verticalListSortingStrategy}>

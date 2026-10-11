@@ -13,13 +13,21 @@ import type * as ai_prompts from "../ai/prompts.js";
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
 import type * as extraction from "../extraction.js";
+import type * as groupChat from "../groupChat.js";
+import type * as groupIndex from "../groupIndex.js";
+import type * as groupItems from "../groupItems.js";
+import type * as groups from "../groups.js";
 import type * as health from "../health.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
 import type * as indexing from "../indexing.js";
+import type * as lib_pageData from "../lib/pageData.js";
+import type * as lib_snapshot from "../lib/snapshot.js";
+import type * as migrations from "../migrations.js";
 import type * as pages from "../pages.js";
 import type * as projects from "../projects.js";
 import type * as rag from "../rag.js";
+import type * as sources from "../sources.js";
 
 import type {
   ApiFromModules,
@@ -33,13 +41,21 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   chat: typeof chat;
   extraction: typeof extraction;
+  groupChat: typeof groupChat;
+  groupIndex: typeof groupIndex;
+  groupItems: typeof groupItems;
+  groups: typeof groups;
   health: typeof health;
   helpers: typeof helpers;
   http: typeof http;
   indexing: typeof indexing;
+  "lib/pageData": typeof lib_pageData;
+  "lib/snapshot": typeof lib_snapshot;
+  migrations: typeof migrations;
   pages: typeof pages;
   projects: typeof projects;
   rag: typeof rag;
+  sources: typeof sources;
 }>;
 
 /**
@@ -71,4 +87,5 @@ export declare const internal: FilterApi<
 export declare const components: {
   rag: import("@convex-dev/rag/_generated/component.js").ComponentApi<"rag">;
   agent: import("@convex-dev/agent/_generated/component.js").ComponentApi<"agent">;
+  indexPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"indexPool">;
 };

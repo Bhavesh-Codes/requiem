@@ -4,12 +4,12 @@ import { v } from "convex/values";
 import { generateText, Output, embedMany } from "ai";
 import { z } from "zod";
 import {
-  gemini,
+  withVisionModel,
   geminiEmbedding,
   embeddingOptions,
   isRateLimit,
 } from "./ai/models";
-import { EXTRACTION_PROMPT } from "./ai/prompts";
+import { EXTRACTION_PROMPT, SCANNED_PAGE_PROMPT } from "./ai/prompts";
 import { rag, chunkPageText } from "./rag";
 
 const extractionSchema = z.object({
@@ -30,67 +30,111 @@ function formatOcr(out: z.infer<typeof extractionSchema>) {
   return parts.filter(Boolean).join("\n\n");
 }
 
-// Pipeline: hash check -> (Vision OCR only if handwriting changed) -> chunk ->
-// embed (one batch call) -> replace the page's entry in the project namespace.
+async function ocrImage(url: string, prompt: string, label: string) {
+  const res = await fetch(url);
+  const mediaType = res.headers.get("content-type") ?? "image/png";
+  const image = new Uint8Array(await res.arrayBuffer());
+  const started = Date.now();
+  const result = await withVisionModel(async ({ model, providerOptions, label }) => {
+    const r = await generateText({
+      model,
+      output: Output.object({ schema: extractionSchema }),
+      providerOptions,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: prompt },
+            { type: "file", data: image, mediaType },
+          ],
+        },
+      ],
+    });
+    return { output: r.output, model: label };
+  });
+  console.log(`ocr ${label} via ${result.model} took ${Date.now() - started}ms`);
+  return result.output;
+}
+
+// Pipeline per page:
+//  - PDF text: reused while sourceHash is unchanged (text layer at import =
+//    no AI call; scanned pages are OCR'd once)
+//  - ink: OCR'd only when inkHash changed; PDF highlights come from the text layer
+//  - chunk -> embed (one batch call) -> replace the page's entry in the namespace
 export const indexPage = internalAction({
   args: { pageId: v.id("pages") },
   handler: async (ctx, { pageId }) => {
     const state = await ctx.runQuery(internal.indexing.getState, { pageId });
     if (!state) return null;
+    const prev = state.extraction;
 
     try {
-      // 1. Handwriting OCR, reusing the previous result when strokes are unchanged.
-      let ocrText = "";
-      let topics: string[] = [];
-      let ocrStrokesHash = "";
-      if (state.strokesHash) {
-        if (state.extraction?.strokesHash === state.strokesHash) {
-          ocrText = state.extraction.ocrText;
-          topics = state.extraction.ocrTopics;
-          ocrStrokesHash = state.strokesHash;
+      // 1. The PDF page's own text.
+      let sourceText: string | undefined;
+      let method: "textlayer" | "vision" | undefined;
+      let topics: string[] = prev?.topics ?? [];
+      if (state.background === "pdf" && state.sourceHash) {
+        if (prev?.sourceHash === state.sourceHash && prev.sourceText !== null) {
+          sourceText = prev.sourceText;
+          method = prev.method ?? "textlayer";
+        } else if (state.sourceImageUrl) {
+          const out = await ocrImage(state.sourceImageUrl, SCANNED_PAGE_PROMPT, `${pageId} source`);
+          sourceText = formatOcr(out);
+          method = "vision";
+          topics = out.topics.slice(0, 5);
         } else {
-          if (!state.imageUrl || !state.imageStrokesHash) {
-            throw new Error("The page image hasn't been uploaded yet.");
-          }
-          const image = new Uint8Array(
-            await (await fetch(state.imageUrl)).arrayBuffer(),
-          );
-          const started = Date.now();
-          const { output } = await generateText({
-            model: gemini(),
-            output: Output.object({ schema: extractionSchema }),
-            // transcription needs little reasoning; keeps latency and quota down
-            providerOptions: {
-              google: { thinkingConfig: { thinkingLevel: "minimal" } },
-            },
-            messages: [
-              {
-                role: "user",
-                content: [
-                  { type: "text", text: EXTRACTION_PROMPT },
-                  { type: "file", data: image, mediaType: "image/png" },
-                ],
-              },
-            ],
-          });
-          console.log(`ocr ${pageId} took ${Date.now() - started}ms`);
-          ocrText = formatOcr(output);
-          topics = output.topics.slice(0, 5);
-          ocrStrokesHash = state.imageStrokesHash;
+          throw new Error("This PDF page's text isn't available yet.");
         }
       }
 
-      // 2. What the AI reads: typed text boxes directly, plus OCR.
-      const text = [
+      // 2. Handwriting on top, reusing the previous OCR while the ink is unchanged.
+      let ocrText = "";
+      let ocrInkHash = "";
+      if (state.inkHash) {
+        if (prev?.inkHash === state.inkHash) {
+          ocrText = prev.ocrText;
+          ocrInkHash = state.inkHash;
+        } else {
+          if (!state.imageUrl || !state.imageInkHash) {
+            throw new Error("The page's handwriting image hasn't been uploaded yet.");
+          }
+          const out = await ocrImage(state.imageUrl, EXTRACTION_PROMPT, `${pageId} ink`);
+          ocrText = formatOcr(out);
+          ocrInkHash = state.imageInkHash;
+          if (state.background !== "pdf" || topics.length === 0) {
+            topics = out.topics.slice(0, 5);
+          }
+        }
+      }
+
+      // 3. What the AI reads.
+      const highlight = state.background === "pdf" ? state.highlightText.trim() : "";
+      const annotationText = [
         state.typedText.trim() && `Typed notes:\n${state.typedText.trim()}`,
         ocrText && `Handwritten notes:\n${ocrText}`,
+        highlight && `Highlighted passages:\n${highlight}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const sourceLabel = state.sourceName
+        ? `${state.sourceName}, PDF page ${state.sourcePageIndex + 1}`
+        : "PDF page";
+      const text = [
+        sourceText?.trim() && `Page content (${sourceLabel}):\n${sourceText.trim()}`,
+        annotationText && `Student's annotations:\n${annotationText}`,
       ]
         .filter(Boolean)
         .join("\n\n");
 
-      // 3. Replace this page's chunks in the project's namespace.
+      // 4. Replace this page's chunks in the project's namespace.
       if (text) {
-        const header = `${state.title}${topics.length ? ` (topics: ${topics.join(", ")})` : ""}`;
+        const header = [
+          state.title,
+          state.sourceName && `(${state.sourceName})`,
+          topics.length && `topics: ${topics.join(", ")}`,
+        ]
+          .filter(Boolean)
+          .join(" ");
         const chunks = chunkPageText(text).map((c) => `${header}\n${c}`);
         const { embeddings } = await embedMany({
           model: geminiEmbedding(),
@@ -116,26 +160,34 @@ export const indexPage = internalAction({
         }
       }
 
-      // If the handwriting changed after the image was rendered, the result
-      // is recorded but left stale so the next request re-runs OCR.
-      const upToDate = ocrStrokesHash === state.strokesHash;
+      // If the ink changed after its image was rendered, the result is
+      // recorded but left stale so the next request re-runs OCR.
+      const upToDate = ocrInkHash === state.inkHash;
       await ctx.runMutation(internal.indexing.finish, {
         pageId,
         text,
+        sourceText,
+        method,
+        sourceHash: state.sourceHash ?? undefined,
+        annotationText,
         ocrText,
         topics,
         contentHash: upToDate ? state.contentHash : "stale",
-        strokesHash: ocrStrokesHash,
+        inkHash: ocrInkHash,
       });
     } catch (err) {
       console.error("indexPage failed", err);
+      if (isRateLimit(err)) {
+        await ctx.runMutation(internal.indexing.fail, {
+          pageId,
+          error: "AI rate limit reached; retrying shortly.",
+          retrying: true,
+        });
+        throw err; // let the workpool retry with backoff
+      }
       await ctx.runMutation(internal.indexing.fail, {
         pageId,
-        error: isRateLimit(err)
-          ? "AI rate limit reached. Try again in a minute."
-          : err instanceof Error
-            ? err.message.slice(0, 300)
-            : "Indexing failed",
+        error: err instanceof Error ? err.message.slice(0, 300) : "Indexing failed",
       });
     }
     return null;

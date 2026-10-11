@@ -14,9 +14,11 @@ type Scope = "page" | "project";
 function AssistantMessage({
   message,
   onCitation,
+  citationLabel,
 }: {
   message: UIMessage;
   onCitation: (n: number) => void;
+  citationLabel: (n: number) => string;
 }) {
   const [text] = useSmoothText(message.text, {
     startStreaming: message.status === "streaming",
@@ -26,7 +28,9 @@ function AssistantMessage({
   }
   return (
     <div className="text-sm text-zinc-800">
-      <Markdown onCitation={onCitation}>{text}</Markdown>
+      <Markdown onCitation={onCitation} citationLabel={citationLabel}>
+        {text}
+      </Markdown>
     </div>
   );
 }
@@ -42,13 +46,13 @@ function Thinking() {
 export function AIPanel({
   projectId,
   currentPageId,
-  pageIds,
+  pages,
   onJumpToPage,
   onClose,
 }: {
   projectId: Id<"projects">;
   currentPageId: Id<"pages"> | null;
-  pageIds: Id<"pages">[];
+  pages: { _id: Id<"pages">; sourceName: string | null }[];
   onJumpToPage: (id: Id<"pages">) => void;
   onClose: () => void;
 }) {
@@ -97,9 +101,15 @@ export function AIPanel({
   }
 
   function onCitation(n: number) {
-    const id = pageIds[n - 1];
-    if (id) onJumpToPage(id);
+    const page = pages[n - 1];
+    if (page) onJumpToPage(page._id);
     else toast.info(`Page ${n} no longer exists`);
+  }
+
+  // PDF pages show their file name: "Page 4 · lecture.pdf"
+  function citationLabel(n: number) {
+    const name = pages[n - 1]?.sourceName;
+    return name ? `Page ${n} · ${name}` : `Page ${n}`;
   }
 
   return (
@@ -139,7 +149,12 @@ export function AIPanel({
               {m.text}
             </div>
           ) : (
-            <AssistantMessage key={m.key} message={m} onCitation={onCitation} />
+            <AssistantMessage
+              key={m.key}
+              message={m}
+              onCitation={onCitation}
+              citationLabel={citationLabel}
+            />
           ),
         )}
         {awaitingReply && <Thinking />}

@@ -17,7 +17,7 @@ interface EditorState {
 export const useEditorStore = create<EditorState>((set) => ({
   tool: "pen",
   color: "#1d1d1f",
-  size: 4,
+  size: 5, // page units (page width = 1000)
   zoom: 0.8,
   selectedIds: [],
   setTool: (tool) => set({ tool, selectedIds: [] }),

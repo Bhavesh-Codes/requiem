@@ -4,9 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { PageData, EMPTY_PAGE, clonePage, Tool } from "@/lib/types";
-import { hashPageData, pageHashes } from "@/lib/hash";
-import { renderPageToBlob, renderStrokesForOcr } from "@/lib/canvas/engine";
+import { PageData, PageMeta, Tool, emptyPage, upgradePageData } from "@/lib/types";
+import { hashValue, pageHashes } from "@/lib/hash";
+import {
+  renderPageToBlob,
+  renderInkForOcr,
+  highlightedText,
+} from "@/lib/canvas/engine";
+import { loadPdf, pageTextRuns, type TextRun } from "@/lib/pdf/pdf";
 import { CanvasBoard } from "./CanvasBoard";
 import { Toolbar } from "./Toolbar";
 import { IndexStatus } from "@/components/ai/IndexStatus";
@@ -20,6 +25,8 @@ const AUTOSAVE_MS = 1500;
 const INDEX_IDLE_MS = 45_000;
 // stay well under Convex's 1 MB document limit
 const INLINE_LIMIT_BYTES = 700_000;
+// thumbnail resolution, pixels per PDF point
+const THUMB_PX_PER_PT = 0.3;
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
@@ -46,6 +53,12 @@ export function PageEditor({
   const generateUploadUrl = useMutation(api.pages.generateUploadUrl);
 
   const [data, setData] = useState<PageData | null>(null);
+  const meta: PageMeta | undefined = page?.meta;
+  // latest meta for async handlers (hashing, thumbnails, OCR render)
+  const metaRef = useRef<PageMeta | undefined>(meta);
+  useEffect(() => {
+    metaRef.current = meta;
+  }, [meta]);
   const undoStack = useRef<PageData[]>([]);
   const redoStack = useRef<PageData[]>([]);
   const [historySize, setHistorySize] = useState({ undo: 0, redo: 0 });
@@ -71,27 +84,30 @@ export function PageEditor({
     if (!page || data) return;
     let cancelled = false;
     (async () => {
-      let loaded: PageData = clonePage(EMPTY_PAGE);
+      let loaded: PageData = emptyPage();
       try {
+        // older (v1) pages are upgraded to page-width units on the fly
         if (page.dataFileUrl) {
-          loaded = (await (await fetch(page.dataFileUrl)).json()) as PageData;
-        } else if (page.data) {
-          loaded = page.data as PageData;
+          loaded = upgradePageData(await (await fetch(page.dataFileUrl)).json());
+        } else {
+          loaded = upgradePageData(page.data);
         }
       } catch {
         toast.error("Could not load this page's content");
       }
       if (cancelled) return;
-      // pages saved before hashes were split have no strokesHash: resave once
+      // resave once if the stored hashes weren't computed the current way
+      // (e.g. not yet migrated), so indexing compares like with like
+      const expected = pageHashes(
+        loaded,
+        page.meta.background,
+        page.meta.sourceHash,
+      );
       const needsResave =
-        page.strokesHash === undefined && (loaded.strokes ?? []).length > 0;
-      lastSavedHash.current = needsResave
-        ? ""
-        : page.contentHash || hashPageData(loaded);
-      setCurrent({
-        strokes: loaded.strokes ?? [],
-        texts: loaded.texts ?? [],
-      });
+        page.contentHash !== expected.contentHash ||
+        (page.inkHash ?? "") !== expected.inkHash;
+      lastSavedHash.current = needsResave ? "" : hashValue(loaded);
+      setCurrent(loaded);
       if (needsResave) {
         dirty.current = true;
         saveTimer.current = setTimeout(() => void doSaveRef.current(), 500);
@@ -107,9 +123,10 @@ export function PageEditor({
   // Persists content + thumbnail only. Indexing is requested separately.
   const doSave = useCallback(async () => {
     const current = latest.current;
-    if (!current || !dirty.current) return;
+    const m = metaRef.current;
+    if (!current || !m || !dirty.current) return;
     dirty.current = false;
-    const hash = hashPageData(current);
+    const hash = hashValue(current);
     if (hash === lastSavedHash.current) {
       onStatus("saved");
       return;
@@ -125,7 +142,7 @@ export function PageEditor({
             new Blob([json], { type: "application/json" }),
           );
         }
-        const thumbBlob = await renderPageToBlob(current, 0.25);
+        const thumbBlob = await renderPageToBlob(m, current, THUMB_PX_PER_PT);
         const thumbnailId = thumbBlob
           ? await uploadBlob(await generateUploadUrl(), thumbBlob)
           : undefined;
@@ -133,7 +150,7 @@ export function PageEditor({
           pageId,
           data: dataFileId ? undefined : current,
           dataFileId,
-          ...pageHashes(current),
+          ...pageHashes(current, m.background, m.sourceHash),
           thumbnailId,
         });
         lastSavedHash.current = hash;
@@ -163,6 +180,19 @@ export function PageEditor({
   const requestIndex = useMutation(api.indexing.request);
   const indexTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const changedSinceIndex = useRef(false);
+  const textRuns = useRef<TextRun[] | null>(null);
+
+  // PDF text under highlighter strokes (text layer, no AI call).
+  const highlightFor = useCallback(async (d: PageData, m: PageMeta) => {
+    if (m.background !== "pdf" || !m.sourceUrl) return undefined;
+    if (!d.strokes.some((s) => s.tool === "highlighter")) return "";
+    if (!textRuns.current) {
+      const doc = await loadPdf(m.sourceUrl);
+      const p = await doc.getPage((m.sourcePageIndex ?? 0) + 1);
+      textRuns.current = await pageTextRuns(p);
+    }
+    return highlightedText(d, textRuns.current);
+  }, []);
 
   const runIndex = useCallback(async () => {
     if (indexTimer.current) clearTimeout(indexTimer.current);
@@ -173,24 +203,26 @@ export function PageEditor({
       await doSave();
       await inFlightSave.current;
       const current = latest.current;
-      if (!current) return;
-      const { strokesHash } = pageHashes(current);
-      let image: { id: Id<"_storage">; strokesHash: string } | undefined;
-      if (strokesHash && strokesHash !== statusRef.current?.ocrStrokesHash) {
-        const blob = await renderStrokesForOcr(current);
+      const m = metaRef.current;
+      if (!current || !m) return;
+      const { inkHash } = pageHashes(current, m.background, m.sourceHash);
+      let image: { id: Id<"_storage">; inkHash: string } | undefined;
+      if (inkHash && inkHash !== statusRef.current?.ocrInkHash) {
+        const blob = await renderInkForOcr(current, m);
         if (blob) {
           image = {
             id: await uploadBlob(await generateUploadUrl(), blob),
-            strokesHash,
+            inkHash,
           };
         }
       }
-      await requestIndex({ pageId, image });
+      const highlightText = await highlightFor(current, m);
+      await requestIndex({ pageId, image, highlightText });
     } catch (err) {
       console.error(err);
       toast.error("Couldn't send this page for indexing");
     }
-  }, [doSave, generateUploadUrl, pageId, requestIndex]);
+  }, [doSave, generateUploadUrl, highlightFor, pageId, requestIndex]);
 
   const runIndexRef = useRef(runIndex);
   useEffect(() => {
@@ -305,7 +337,7 @@ export function PageEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
 
-  if (!data) {
+  if (!data || !meta) {
     return (
       <div className="flex-1 flex items-center justify-center text-zinc-400 bg-zinc-100">
         Loading page…
@@ -324,7 +356,7 @@ export function PageEditor({
         />
         <IndexStatus status={indexStatus} onIndexNow={() => void runIndex()} />
       </div>
-      <CanvasBoard data={data} onCommit={commit} />
+      <CanvasBoard data={data} meta={meta} onCommit={commit} />
     </div>
   );
 }

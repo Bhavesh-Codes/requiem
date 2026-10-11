@@ -13,8 +13,9 @@ export const list = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", userId))
       .order("desc")
       .take(200);
+    // snapshots published to groups are read-only copies, not notebooks
     return Promise.all(
-      projects.map(async (p) => ({
+      projects.filter((p) => p.kind !== "snapshot").map(async (p) => ({
         ...p,
         thumbnailUrl: p.thumbnailId
           ? await ctx.storage.getUrl(p.thumbnailId)

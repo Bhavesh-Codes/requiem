@@ -23,7 +23,8 @@ const COLORS = [
   "#d97706",
   "#9333ea",
 ];
-const SIZES = [2, 4, 8];
+// stroke widths in page units (page width = 1000)
+const SIZES = [2.5, 5, 10];
 
 const TOOLS: { tool: Tool; icon: React.ReactNode; label: string }[] = [
   { tool: "pen", icon: <Pen size={16} />, label: "Pen" },
@@ -104,14 +105,15 @@ export function Toolbar({
         >
           <span
             className="rounded-full bg-zinc-800"
-            style={{ width: s + 2, height: s + 2 }}
+            style={{ width: s / 1.2 + 2, height: s / 1.2 + 2 }}
           />
         </button>
       ))}
       <input
         type="range"
         min={1}
-        max={24}
+        max={30}
+        step={0.5}
         value={size}
         onChange={(e) => setSize(Number(e.target.value))}
         className="w-20 accent-zinc-900"

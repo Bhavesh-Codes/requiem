@@ -22,32 +22,144 @@ export default defineSchema({
     pageCount: v.number(),
     thumbnailId: v.optional(v.id("_storage")),
     chatThreadId: v.optional(v.string()), // @convex-dev/agent thread
+    // "snapshot": a frozen, read-only copy published to a group
+    kind: v.optional(v.union(v.literal("personal"), v.literal("snapshot"))),
+    snapshotOf: v.optional(v.id("projects")),
+    groupId: v.optional(v.id("groups")),
+    forkedFrom: v.optional(v.id("groupItems")),
     updatedAt: v.number(),
   }).index("by_owner", ["ownerId", "updatedAt"]),
+
+  groups: defineTable({
+    name: v.string(),
+    description: v.string(),
+    ownerId: v.id("users"),
+    visibility: v.union(v.literal("public"), v.literal("private")),
+    joinMode: v.union(
+      v.literal("open"),
+      v.literal("approval"),
+      v.literal("invite"),
+    ),
+    inviteCode: v.string(),
+    memberCount: v.number(),
+  })
+    .index("by_invite_code", ["inviteCode"])
+    .index("by_visibility", ["visibility"]),
+
+  groupMembers: defineTable({
+    groupId: v.id("groups"),
+    userId: v.id("users"),
+    role: v.union(v.literal("owner"), v.literal("curator"), v.literal("member")),
+    status: v.union(v.literal("pending"), v.literal("active")),
+  })
+    .index("by_group_and_status", ["groupId", "status"])
+    .index("by_group_and_user", ["groupId", "userId"])
+    .index("by_user", ["userId"]),
+
+  groupItems: defineTable({
+    groupId: v.id("groups"),
+    snapshotProjectId: v.id("projects"), // frozen copy, read-only
+    sourceProjectId: v.id("projects"), // author's project, for re-publishing
+    sourceId: v.optional(v.id("sources")), // set when a single PDF was shared
+    kind: v.union(v.literal("notebook"), v.literal("pdf")),
+    title: v.string(),
+    pageCount: v.number(),
+    submittedBy: v.id("users"),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("approved"),
+      v.literal("rejected"),
+    ),
+    reviewedBy: v.optional(v.id("users")),
+    collectionId: v.optional(v.id("groupCollections")),
+    pinned: v.boolean(),
+    publishedAt: v.number(),
+  })
+    .index("by_group_and_status", ["groupId", "status"])
+    .index("by_source_project", ["sourceProjectId"]),
+
+  groupCollections: defineTable({
+    groupId: v.id("groups"),
+    name: v.string(),
+    order: v.number(),
+  }).index("by_group", ["groupId", "order"]),
+
+  reports: defineTable({
+    groupId: v.id("groups"),
+    itemId: v.id("groupItems"),
+    reportedBy: v.id("users"),
+    reason: v.union(
+      v.literal("copyright"),
+      v.literal("inappropriate"),
+      v.literal("other"),
+    ),
+    details: v.optional(v.string()),
+    status: v.union(v.literal("open"), v.literal("resolved")),
+  }).index("by_group_and_status", ["groupId", "status"]),
+
+  // one "ask the group library" conversation per member per group
+  groupThreads: defineTable({
+    groupId: v.id("groups"),
+    userId: v.id("users"),
+    threadId: v.string(),
+  }).index("by_group_and_user", ["groupId", "userId"]),
+
+  // An uploaded PDF, stored once and referenced by its pages.
+  sources: defineTable({
+    projectId: v.id("projects"),
+    name: v.string(),
+    storageId: v.id("_storage"),
+    sha256: v.string(),
+    pageCount: v.number(),
+    kind: v.literal("pdf"),
+    status: v.union(v.literal("uploading"), v.literal("ready")),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_sha256", ["sha256"]),
 
   pages: defineTable({
     projectId: v.id("projects"),
     title: v.string(),
     order: v.string(), // fractional-indexing key
-    data: v.optional(v.any()), // { strokes, texts } when small
+    // { v: 2, strokes, texts } in page-width units (width = 1000)
+    data: v.optional(v.any()),
     dataFileId: v.optional(v.id("_storage")), // used when the page is too big
     thumbnailId: v.optional(v.id("_storage")),
-    imageId: v.optional(v.id("_storage")), // strokes-only PNG for OCR
-    imageStrokesHash: v.optional(v.string()), // strokesHash the image was rendered from
-    contentHash: v.string(), // strokes + texts
-    strokesHash: v.optional(v.string()), // handwriting only: drives Vision OCR
+    // background layer
+    background: v.optional(v.union(v.literal("blank"), v.literal("pdf"))),
+    template: v.optional(
+      v.union(v.literal("ruled"), v.literal("grid"), v.literal("dotted")),
+    ),
+    sourceId: v.optional(v.id("sources")),
+    sourcePageIndex: v.optional(v.number()), // 0-based page in the PDF
+    sourceHash: v.optional(v.string()), // PDF sha256 + page index
+    sourceImageId: v.optional(v.id("_storage")), // render of a scanned PDF page, for OCR
+    width: v.optional(v.number()), // physical size in PDF points
+    height: v.optional(v.number()),
+    // ink layer indexing
+    imageId: v.optional(v.id("_storage")), // ink-only PNG for OCR
+    imageStrokesHash: v.optional(v.string()), // inkHash the image was rendered from
+    contentHash: v.string(), // background + strokes + texts
+    strokesHash: v.optional(v.string()), // deprecated: replaced by inkHash
+    inkHash: v.optional(v.string()), // ink that gets OCR'd
     typedText: v.optional(v.string()), // text boxes, indexed without OCR
+    highlightText: v.optional(v.string()), // PDF text under highlighter strokes
     updatedAt: v.number(),
   }).index("by_project_order", ["projectId", "order"]),
 
   pageExtractions: defineTable({
     pageId: v.id("pages"),
     projectId: v.id("projects"),
-    text: v.string(), // typed text + OCR, what the AI reads
-    ocrText: v.optional(v.string()), // handwriting OCR, reused when only typed text changes
+    text: v.string(), // everything the AI reads for this page
+    sourceText: v.optional(v.string()), // PDF page text (text layer or OCR)
+    method: v.optional(v.union(v.literal("textlayer"), v.literal("vision"))),
+    sourceHash: v.optional(v.string()), // page.sourceHash sourceText came from
+    annotationText: v.optional(v.string()), // typed + handwritten + highlighted
+    ocrText: v.optional(v.string()), // handwriting OCR, reused while ink is unchanged
     topics: v.array(v.string()),
     contentHash: v.string(), // page.contentHash this extraction was built from
-    strokesHash: v.optional(v.string()), // page.strokesHash the OCR was run on
+    strokesHash: v.optional(v.string()), // deprecated: replaced by inkHash
+    inkHash: v.optional(v.string()), // page.inkHash the OCR was run on
     status: v.union(
       v.literal("pending"),
       v.literal("done"),
@@ -55,6 +167,7 @@ export default defineSchema({
     ),
     error: v.optional(v.string()),
     jobId: v.optional(v.id("_scheduled_functions")),
+    requestedAt: v.optional(v.number()),
   }).index("by_page", ["pageId"]),
 
   suggestions: defineTable({

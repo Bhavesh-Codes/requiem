@@ -2,7 +2,7 @@ import { action, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { generateText, embed, cosineSimilarity } from "ai";
 import {
-  withTextFallback,
+  withTextModel,
   geminiEmbedding,
   embeddingOptions,
 } from "./ai/models";
@@ -12,13 +12,14 @@ import { env } from "./_generated/server";
 export const hello = action({
   args: { prompt: v.optional(v.string()) },
   handler: async (_ctx, args) => {
-    const { text } = await withTextFallback((model) =>
-      generateText({
+    return await withTextModel(async ({ model, providerOptions, label }) => {
+      const { text } = await generateText({
         model,
+        providerOptions,
         prompt: args.prompt ?? "Say hello in five words.",
-      }),
-    );
-    return text;
+      });
+      return `${label}: ${text}`;
+    });
   },
 });
 
@@ -47,6 +48,23 @@ export const embedTest = internalAction({
       related: cosineSimilarity(doc.embedding, q.embedding),
       unrelated: cosineSimilarity(doc.embedding, off.embedding),
     };
+  },
+});
+
+// Which Groq models this key can use: `npx convex run health:listGroqModels`
+export const listGroqModels = internalAction({
+  args: {},
+  handler: async () => {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
+    });
+    const body = (await res.json()) as {
+      data?: { id: string; context_window?: number; active?: boolean }[];
+    };
+    return (body.data ?? [])
+      .filter((m) => m.active !== false)
+      .map((m) => `${m.id} (${m.context_window ?? "?"} ctx)`)
+      .sort();
   },
 });
 

@@ -1,8 +1,47 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { Doc, Id } from "./_generated/dataModel";
+import { A4, emptyPage } from "./lib/pageData";
 import { requireUser, requireProject, requirePage } from "./helpers";
 import { getExtraction } from "./indexing";
 import { deletePageFromIndex } from "./rag";
+
+// Background + geometry for a page, resolving its PDF source (memoised per call).
+export function sourceResolver(ctx: QueryCtx) {
+  const cache = new Map<
+    string,
+    Promise<{ url: string | null; name: string } | null>
+  >();
+  return (sourceId: Id<"sources"> | undefined) => {
+    if (!sourceId) return Promise.resolve(null);
+    let hit = cache.get(sourceId);
+    if (!hit) {
+      hit = ctx.db.get(sourceId).then(async (s) =>
+        s ? { url: await ctx.storage.getUrl(s.storageId), name: s.name } : null,
+      );
+      cache.set(sourceId, hit);
+    }
+    return hit;
+  };
+}
+
+export async function pageMeta(
+  page: Doc<"pages">,
+  resolve: ReturnType<typeof sourceResolver>,
+) {
+  const source = await resolve(page.sourceId);
+  return {
+    width: page.width ?? A4.width,
+    height: page.height ?? A4.height,
+    background: page.background ?? "blank",
+    template: page.template,
+    sourceId: page.sourceId,
+    sourceUrl: source?.url ?? null,
+    sourceName: source?.name ?? null,
+    sourcePageIndex: page.sourcePageIndex,
+    sourceHash: page.sourceHash,
+  };
+}
 
 export const listForProject = query({
   args: { projectId: v.id("projects") },
@@ -12,16 +51,24 @@ export const listForProject = query({
       .query("pages")
       .withIndex("by_project_order", (q) => q.eq("projectId", args.projectId))
       .take(500);
+    const resolve = sourceResolver(ctx);
     return Promise.all(
-      pages.map(async (p) => ({
-        _id: p._id,
-        title: p.title,
-        order: p.order,
-        updatedAt: p.updatedAt,
-        thumbnailUrl: p.thumbnailId
-          ? await ctx.storage.getUrl(p.thumbnailId)
-          : null,
-      })),
+      pages.map(async (p) => {
+        const source = await resolve(p.sourceId);
+        return {
+          _id: p._id,
+          title: p.title,
+          order: p.order,
+          updatedAt: p.updatedAt,
+          background: p.background ?? "blank",
+          sourceName: source?.name ?? null,
+          sourceUrl: source?.url ?? null,
+          sourcePageIndex: p.sourcePageIndex,
+          thumbnailUrl: p.thumbnailId
+            ? await ctx.storage.getUrl(p.thumbnailId)
+            : null,
+        };
+      }),
     );
   },
 });
@@ -32,6 +79,7 @@ export const get = query({
     const { page } = await requirePage(ctx, args.pageId);
     return {
       ...page,
+      meta: await pageMeta(page, sourceResolver(ctx)),
       dataFileUrl: page.dataFileId
         ? await ctx.storage.getUrl(page.dataFileId)
         : null,
@@ -48,9 +96,11 @@ export const listContent = query({
       .query("pages")
       .withIndex("by_project_order", (q) => q.eq("projectId", args.projectId))
       .take(500);
+    const resolve = sourceResolver(ctx);
     return Promise.all(
       pages.map(async (p) => ({
         _id: p._id,
+        meta: await pageMeta(p, resolve),
         data: p.dataFileId ? null : (p.data ?? null),
         dataFileUrl: p.dataFileId ? await ctx.storage.getUrl(p.dataFileId) : null,
       })),
@@ -63,6 +113,9 @@ export const create = mutation({
     projectId: v.id("projects"),
     order: v.string(),
     title: v.optional(v.string()),
+    template: v.optional(
+      v.union(v.literal("ruled"), v.literal("grid"), v.literal("dotted")),
+    ),
   },
   handler: async (ctx, args) => {
     const { project } = await requireProject(ctx, args.projectId);
@@ -70,8 +123,13 @@ export const create = mutation({
       projectId: args.projectId,
       title: args.title ?? `Page ${project.pageCount + 1}`,
       order: args.order,
-      data: { strokes: [], texts: [] },
+      data: emptyPage(),
+      background: "blank",
+      template: args.template,
+      width: A4.width,
+      height: A4.height,
       contentHash: "",
+      inkHash: "",
       updatedAt: Date.now(),
     });
     await ctx.db.patch("projects", args.projectId, {
@@ -138,7 +196,7 @@ export const save = mutation({
     data: v.optional(v.any()),
     dataFileId: v.optional(v.id("_storage")),
     contentHash: v.string(),
-    strokesHash: v.string(),
+    inkHash: v.string(),
     typedText: v.string(),
     thumbnailId: v.optional(v.id("_storage")),
   },
@@ -155,7 +213,7 @@ export const save = mutation({
       data: args.dataFileId ? undefined : args.data,
       dataFileId: args.dataFileId,
       contentHash: args.contentHash,
-      strokesHash: args.strokesHash,
+      inkHash: args.inkHash,
       typedText: args.typedText.slice(0, 100_000),
       ...(args.thumbnailId ? { thumbnailId: args.thumbnailId } : {}),
       updatedAt: Date.now(),
