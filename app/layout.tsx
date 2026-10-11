@@ -8,7 +8,7 @@ import { Toaster } from "sonner";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Requiem — AI Learning Canvas",
+  title: "Kitaabi — AI Learning Canvas",
   description:
     "Take handwritten and typed notes, and revise with an AI grounded in them.",
 };

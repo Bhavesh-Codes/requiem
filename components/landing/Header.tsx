@@ -54,7 +54,7 @@ export function Header() {
       <header className="header" data-header>
         <div className="header__inner">
           <div className="header__title">
-            <a className="header__title-link" href="#top" aria-label="Requiem, back to top">
+            <a className="header__title-link" href="#top" aria-label="Kitaabi, back to top">
               <LogoFull />
             </a>
           </div>

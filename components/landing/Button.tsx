@@ -87,6 +87,8 @@ type Common = {
   className?: string;
   ariaLabel?: string;
   current?: boolean;
+  type?: "button" | "submit";
+  disabled?: boolean;
 } & Record<`data-${string}`, string | boolean | undefined>;
 
 function Wrapper({
@@ -97,6 +99,8 @@ function Wrapper({
   ariaLabel,
   innerRef,
   current,
+  type = "button",
+  disabled,
   ...rest
 }: {
   href?: string;
@@ -106,6 +110,8 @@ function Wrapper({
   ariaLabel?: string;
   innerRef: React.RefObject<HTMLElement | null>;
   current?: boolean;
+  type?: "button" | "submit";
+  disabled?: boolean;
 }) {
   const props = {
     className,
@@ -117,7 +123,8 @@ function Wrapper({
   if (!href)
     return (
       <button
-        type="button"
+        type={type}
+        disabled={disabled}
         ref={innerRef as React.RefObject<HTMLButtonElement>}
         {...props}
       >

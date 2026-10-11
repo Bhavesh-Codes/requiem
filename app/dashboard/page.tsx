@@ -56,7 +56,7 @@ function Dashboard() {
   return (
     <div className="min-h-screen bg-zinc-50">
       <header className="sticky top-0 z-10 bg-white border-b border-zinc-200 px-6 py-3 flex items-center gap-4">
-        <h1 className="text-lg font-semibold text-zinc-900">Requiem</h1>
+        <h1 className="text-lg font-semibold text-zinc-900">Kitaabi</h1>
         <div className="flex-1 max-w-md relative">
           <Search
             size={15}

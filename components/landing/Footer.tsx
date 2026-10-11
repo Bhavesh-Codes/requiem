@@ -63,7 +63,7 @@ export function Footer() {
 
       <div className="footer__visual" aria-hidden="true">
         <div className="footer__visual-wrap" data-footer-parallax-visual>
-          <Notebook3D w={26} h={36} d={3.6} cover="#3b308f" spine="#ff008c" label="Requiem" className="footer__nb" />
+          <Notebook3D w={26} h={36} d={3.6} cover="#3b308f" spine="#ff008c" label="Kitaabi" className="footer__nb" />
         </div>
       </div>
 
@@ -71,7 +71,7 @@ export function Footer() {
         <div className="u-container">
           <div className="footer__bottom-inner">
             <div className="footer__bottom-copyright">
-              <span className="footer__bottom-text">© 2026 Requiem. All rights reserved.</span>
+              <span className="footer__bottom-text">© 2026 Kitaabi. All rights reserved.</span>
             </div>
             <div className="footer__bottom-credit">
               <span className="footer__bottom-text">Built with Next.js, Convex and Gemini</span>

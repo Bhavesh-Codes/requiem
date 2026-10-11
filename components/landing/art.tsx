@@ -39,7 +39,7 @@ export function LogoFull({ className }: { className?: string }) {
   return (
     <span className={`logo ${className ?? ""}`}>
       <LogoMark className="logo__mark" />
-      <span className="logo__word">Requiem</span>
+      <span className="logo__word">Kitaabi</span>
     </span>
   );
 }

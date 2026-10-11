@@ -1,0 +1,213 @@
+/* ==========================================================================
+   Sign-in / sign-up — same tokens and motion language as the landing page
+   ========================================================================== */
+.rq.auth {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  background: var(--yellow);
+  overflow: clip;
+  --button-color-background: var(--pale-yellow);
+  --button-alt-color-background: var(--magenta);
+  --button-alt-color: #fff;
+}
+
+.rq .auth__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  color: var(--pale-yellow);
+  pointer-events: none;
+}
+.rq .auth__bg-svg { width: 100%; height: 100%; overflow: visible; }
+
+/* floating notebooks behind everything */
+.rq .auth__books { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: clip; }
+.rq .auth__book { position: absolute; }
+.rq .auth__book--teal { left: -7em; bottom: -14em; }
+.rq .auth__book--blue { right: -6em; top: -9em; }
+.rq .auth__book [data-auth-float] { transform-style: preserve-3d; perspective: 1400px; }
+
+.rq .auth__top {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.5em var(--grid-margin) 0;
+}
+
+.rq .auth__main {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 46em);
+  align-items: center;
+  gap: 6em;
+  padding: 3em 7em 7em;
+}
+
+/* ---- intro ---- */
+.rq .auth__intro { display: flex; flex-direction: column; align-items: flex-start; gap: 2em; }
+.rq .auth__title { font-size: 9em; max-width: 6.6em; }
+.rq .auth__word { display: inline-block; margin-right: 0.18em; will-change: transform; }
+
+/* ---- card ---- */
+.rq .auth__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5em;
+  padding: 3.2em 3em 2.4em;
+  background: #fff;
+  border-radius: 2.5em;
+  box-shadow: 0.5em 0.8em 0 var(--violet);
+}
+.rq .auth__ears {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: 50%;
+  display: flex;
+  align-items: flex-end;
+  margin-left: -2.6em;
+  pointer-events: none;
+}
+.rq .auth__ears span {
+  display: block;
+  background: #fff;
+  border-radius: 1em 1em 0 0;
+}
+.rq .auth__ears span:first-child {
+  width: 4.4em;
+  height: 3em;
+  margin-right: -1em;
+  transform-origin: bottom right;
+  animation: rq-tab-left 5.2s 1s infinite;
+}
+.rq .auth__ears span:last-child {
+  width: 2.8em;
+  height: 5em;
+  transform-origin: bottom center;
+  animation: rq-tab-right 5.2s 1s infinite;
+}
+
+.rq .auth__switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3em;
+  padding: 0.35em;
+  border-radius: 2.4em;
+  background: var(--soft-blue);
+}
+.rq .auth__switch button {
+  height: 2.7em;
+  border-radius: 2em;
+  font-size: 1.4em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #000;
+  transition: background-color 0.25s var(--ease-smooth), color 0.25s var(--ease-smooth), scale 0.35s var(--ease-bounce);
+}
+.rq .auth__switch button:hover:not(.is--on) { scale: 1.04; background: rgba(255, 255, 255, 0.7); }
+.rq .auth__switch button.is--on { background: #000; color: #fff; }
+.rq .auth__switch button:focus-visible,
+.rq .auth__google:focus-visible,
+.rq .auth__eye:focus-visible,
+.rq .auth__toggle:focus-visible { outline: 0.15em solid #000; outline-offset: 0.15em; }
+
+.rq .auth__google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+  width: 100%;
+  height: 3.1em;
+  border: 0.14em solid #000;
+  border-radius: 2em;
+  background: #fff;
+  font-size: 1.5em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  transition: scale 0.35s var(--ease-bounce), background-color 0.2s;
+}
+.rq .auth__google:hover { scale: 1.025; background: var(--pale-yellow); }
+.rq .auth__google:active { scale: 0.96 0.94; }
+
+.rq .auth__or {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  font-size: 1.3em;
+  opacity: 0.55;
+}
+.rq .auth__or span { flex: 1; height: 0.12em; background: #000; opacity: 0.25; border-radius: 1em; }
+
+.rq .auth__form { display: flex; flex-direction: column; gap: 1.1em; }
+.rq .auth__field { display: flex; flex-direction: column; gap: 0.4em; }
+.rq .auth__label { padding-left: 0.5em; font-size: 1.25em; font-weight: 700; letter-spacing: -0.01em; }
+.rq .auth__input {
+  width: 100%;
+  height: 2.3em;
+  padding: 0 0.9em;
+  border: 0.09em solid transparent;
+  border-radius: 1.2em;
+  background: var(--soft-blue);
+  font-family: inherit;
+  font-size: 1.55em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #000;
+  outline: none;
+  transition: background-color 0.2s var(--ease-smooth), border-color 0.2s var(--ease-smooth), scale 0.35s var(--ease-bounce);
+}
+.rq .auth__input::placeholder { color: rgba(0, 0, 0, 0.4); }
+.rq .auth__input:hover { background: var(--pale-blue); }
+.rq .auth__input:focus { background: #fff; border-color: #000; scale: 1.015; box-shadow: 0.18em 0.24em 0 var(--cyan); }
+.rq .auth__pw { position: relative; display: block; }
+.rq .auth__pw .auth__input { padding-right: 4.2em; }
+.rq .auth__eye {
+  position: absolute;
+  top: 50%;
+  right: 0.5em;
+  translate: 0 -50%;
+  padding: 0.35em 0.9em;
+  border-radius: 1em;
+  background: rgba(0, 0, 0, 0.08);
+  font-size: 1.2em;
+  font-weight: 700;
+  transition: background-color 0.2s;
+}
+.rq .auth__eye:hover { background: rgba(0, 0, 0, 0.16); }
+
+.rq .auth__submit { margin-top: 0.4em; }
+.rq .auth__submit .button-alt { width: 100%; --button-alt-height: 3.6em; }
+.rq .auth__submit .button-alt__text-wrap { flex: 1; }
+.rq .auth__submit .button-alt__text { font-size: 1.45em; }
+.rq .auth__submit .button-alt:disabled { opacity: 0.6; cursor: progress; }
+
+.rq .auth__toggle {
+  align-self: center;
+  margin-top: 0.2em;
+  font-size: 2.1em;
+  text-decoration: underline;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.18em;
+  transition: scale 0.35s var(--ease-bounce);
+}
+.rq .auth__toggle:hover { scale: 1.06; rotate: -1.5deg; }
+.rq .auth__egg { position: absolute; right: 1.2em; top: 1.2em; width: 3em; height: 3em; opacity: 0.12; }
+
+/* ---- tablet / phone ---- */
+@media (max-width: 991px) {
+  .rq .auth__main { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 3em; padding: 2.5em 1.25em 6em; }
+  .rq .auth__intro { gap: 1.2em; }
+  .rq .auth__title { font-size: 6em; max-width: 100%; }
+  .rq .auth__card { padding: 2.6em 1.6em 1.8em; border-radius: 2em; box-shadow: 0.35em 0.55em 0 var(--violet); }
+  .rq .auth__book--teal { left: -9em; bottom: -17em; }
+  .rq .auth__book--blue { right: -10em; top: -11em; }
+  .rq .auth__book .nb { font-size: 0.62em; }
+  .rq .auth__input { font-size: 1.7em; }
+  .rq .auth__back { display: none; }
+}

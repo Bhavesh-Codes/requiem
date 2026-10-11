@@ -101,13 +101,13 @@ export function Benefits() {
           </div>
 
           <div className="benefits__content">
-            <svg className="benefits__logo-text" viewBox="0 0 420 170" aria-label="Why Requiem?" role="img">
+            <svg className="benefits__logo-text" viewBox="0 0 420 170" aria-label="Why Kitaabi?" role="img">
               <defs>
                 <path id="rq-arc" d="M24 160A186 186 0 0 1 396 160" fill="none" />
               </defs>
               <text className="benefits__arc">
                 <textPath href="#rq-arc" startOffset="50%" textAnchor="middle">
-                  Why Requiem?
+                  Why Kitaabi?
                 </textPath>
               </text>
             </svg>
