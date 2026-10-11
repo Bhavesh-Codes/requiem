@@ -19,11 +19,14 @@ export const rag = new RAG<Record<string, never>, PageEntryMetadata>(
 );
 
 // Cosine-score bands for project-scope retrieval with gemini-embedding-2.
-// Measured: an unrelated question scores ~0.60, a related one ~0.82.
-// Below LOW: answer "not in your notes" with no LLM call.
+// Measured on real notes (chunks carry a title header and long text): an
+// unrelated question tops out around 0.55-0.58, a clearly related one lands
+// anywhere from 0.61 to 0.80. The bands overlap, so a score can't separate
+// "about my notes" from "not about my notes" on its own.
+// Below LOW: answer "not in your notes" with no LLM call (nothing similar).
 // LOW..HIGH: let the LLM decide whether the chunks actually answer it.
-export const SCORE_LOW = 0.66;
-export const SCORE_HIGH = 0.74;
+export const SCORE_LOW = 0.5;
+export const SCORE_HIGH = 0.72;
 export const TOP_K = 8;
 
 export async function deletePageFromIndex(

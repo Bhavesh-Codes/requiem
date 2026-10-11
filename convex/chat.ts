@@ -175,16 +175,29 @@ export const answer = internalAction({
       }
       notes = `[Page ${page.number}] ${page.title}\n${page.text}`;
     } else {
-      const { embedding } = await embed({
-        model: geminiEmbedding(),
-        value: args.prompt,
-        providerOptions: embeddingOptions("RETRIEVAL_QUERY"),
-      });
-      const { results, entries } = await rag.search(ctx, {
-        namespace: args.projectId,
-        query: embedding,
-        limit: TOP_K,
-      });
+      let found;
+      try {
+        const { embedding } = await embed({
+          model: geminiEmbedding(),
+          value: args.prompt,
+          providerOptions: embeddingOptions("RETRIEVAL_QUERY"),
+        });
+        found = await rag.search(ctx, {
+          namespace: args.projectId,
+          query: embedding,
+          limit: TOP_K,
+        });
+      } catch (err) {
+        // without this the chat would wait forever for a reply
+        console.error("retrieval failed", err);
+        await reply(
+          isRateLimit(err)
+            ? "The AI is rate-limited right now. Please try again in a minute."
+            : "Something went wrong while searching your notes. Please try again.",
+        );
+        return null;
+      }
+      const { results, entries } = found;
       const top = results[0]?.score ?? 0;
       console.log(
         `retrieval top=${top.toFixed(3)} results=${results.length} q="${args.prompt.slice(0, 60)}"`,
