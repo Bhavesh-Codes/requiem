@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ComingSoon } from "@/components/ComingSoon";
+import { QuizClient } from "./QuizClient";
 import { PageLoading } from "@/components/PageLoading";
 
 export default function QuizPage({
@@ -8,8 +8,8 @@ export default function QuizPage({
   params: Promise<{ projectId: string; quizId: string }>;
 }) {
   return (
-    <Suspense fallback={<PageLoading />}>
-      <ComingSoon params={params} title="Quiz" phase="Phase 3" />
+    <Suspense fallback={<PageLoading label="Loading quiz…" />}>
+      <QuizClient params={params} />
     </Suspense>
   );
 }

@@ -28,7 +28,10 @@ export function Markdown({
   citationLabel?: (pageNumber: number) => string;
   onGroupCitation?: (pageNumber: number, title: string) => void;
 }) {
-  let source = children;
+  // models also write LaTeX as \( … \) and \[ … \]; remark-math wants $ / $$
+  let source = children
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m}$$`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m}$`);
   if (onGroupCitation) {
     source = source.replace(
       GROUP_CITATION,

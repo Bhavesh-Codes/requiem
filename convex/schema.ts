@@ -170,12 +170,21 @@ export default defineSchema({
     requestedAt: v.optional(v.number()),
   }).index("by_page", ["pageId"]),
 
+  // AI refinements awaiting Accept / Reject; nothing changes before Accept
   suggestions: defineTable({
     pageId: v.id("pages"),
-    targetId: v.optional(v.string()),
+    projectId: v.optional(v.id("projects")),
+    createdBy: v.optional(v.id("users")),
+    targetKind: v.optional(v.union(v.literal("text"), v.literal("ink"))),
+    targetId: v.optional(v.string()), // text box id, or "ink" for a stroke selection
+    // where the selection was, so an accepted ink refinement is placed beside it
+    anchor: v.optional(
+      v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
+    ),
     action: v.string(), // simplify | grammar | structure | improve | exam
     original: v.string(),
     proposed: v.string(),
+    finalText: v.optional(v.string()), // what was accepted (after any edit)
     status: v.union(
       v.literal("pending"),
       v.literal("accepted"),
@@ -185,6 +194,8 @@ export default defineSchema({
 
   quizzes: defineTable({
     projectId: v.id("projects"),
+    createdBy: v.optional(v.id("users")),
+    title: v.optional(v.string()),
     scope,
     pageIds: v.array(v.id("pages")),
     difficulty: level,
@@ -198,6 +209,7 @@ export default defineSchema({
         question: v.string(),
         options: v.optional(v.array(v.string())),
         answer: v.string(),
+        explanation: v.optional(v.string()),
         topic: v.string(),
         sourcePageId: v.optional(v.id("pages")),
       }),
@@ -215,8 +227,13 @@ export default defineSchema({
         feedback: v.optional(v.string()),
       }),
     ),
-    score: v.number(),
-  }).index("by_user_quiz", ["userId", "quizId"]),
+    score: v.number(), // 0..1
+    perTopic: v.optional(
+      v.array(v.object({ topic: v.string(), correct: v.number(), total: v.number() })),
+    ),
+  })
+    .index("by_user_quiz", ["userId", "quizId"])
+    .index("by_user_project", ["userId", "projectId"]),
 
   topicStats: defineTable({
     userId: v.id("users"),
@@ -225,7 +242,9 @@ export default defineSchema({
     correct: v.number(),
     total: v.number(),
     level,
-  }).index("by_user_project", ["userId", "projectId"]),
+  })
+    .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_project_topic", ["userId", "projectId", "topic"]),
 
   flashcards: defineTable({
     projectId: v.id("projects"),
@@ -243,6 +262,9 @@ export default defineSchema({
   revisionSheets: defineTable({
     projectId: v.id("projects"),
     scope,
+    pageId: v.optional(v.id("pages")), // for page-scope summaries
+    title: v.optional(v.string()),
+    createdBy: v.optional(v.id("users")),
     kind: v.union(v.literal("summary"), v.literal("revision")),
     content: v.string(),
   }).index("by_project", ["projectId"]),

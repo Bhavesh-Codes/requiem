@@ -1,20 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
+import { Doc, Id } from "@/convex/_generated/dataModel";
 import { PageData, PageMeta, Tool, emptyPage, upgradePageData } from "@/lib/types";
 import { hashValue, pageHashes } from "@/lib/hash";
 import {
   renderPageToBlob,
   renderInkForOcr,
   highlightedText,
+  strokeBounds,
 } from "@/lib/canvas/engine";
 import { loadPdf, pageTextRuns, type TextRun } from "@/lib/pdf/pdf";
 import { CanvasBoard } from "./CanvasBoard";
 import { Toolbar } from "./Toolbar";
 import { IndexStatus } from "@/components/ai/IndexStatus";
+import { RefineBar, SuggestionCards, type RefineAction } from "@/components/ai/Refine";
+import { estimateTextHeight } from "@/convex/lib/notes";
 import { useEditorStore } from "@/stores/editorStore";
 import { toast } from "sonner";
 
@@ -337,6 +340,132 @@ export function PageEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
 
+  // --- refine: AI suggestions; the page only changes on Accept (undoable) ---
+
+  const tool = useEditorStore((st) => st.tool);
+  const selectedIds = useEditorStore((st) => st.selectedIds);
+  const suggestions = useQuery(api.refine.listPending, { pageId });
+  const createRefinement = useAction(api.refine.create);
+  const resolveSuggestion = useMutation(api.refine.resolve);
+  const [refining, setRefining] = useState<RefineAction | null>(null);
+
+  const onRefine = useCallback(
+    async (action: RefineAction) => {
+      const current = latest.current;
+      const m = metaRef.current;
+      if (!current || !m) return;
+      const ids = new Set(useEditorStore.getState().selectedIds);
+      const texts = current.texts.filter((t) => ids.has(t.id));
+      const strokes = current.strokes.filter((st) => ids.has(st.id));
+      setRefining(action);
+      const toastId = toast.loading("Refining your selection…");
+      try {
+        let target;
+        if (strokes.length === 0 && texts.length === 1) {
+          const t = texts[0];
+          if (!t.content.trim()) throw new Error("That text box is empty.");
+          target = {
+            kind: "text" as const,
+            textBoxId: t.id,
+            text: t.content,
+            anchor: { x: t.x, y: t.y, w: t.w, h: t.h },
+          };
+        } else if (strokes.length > 0) {
+          const blob = await renderInkForOcr({ v: 2, strokes, texts: [] }, m);
+          if (!blob) throw new Error("Select handwriting (pen strokes) to refine.");
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (const st of strokes) {
+            const b = strokeBounds(st);
+            minX = Math.min(minX, b.minX);
+            minY = Math.min(minY, b.minY);
+            maxX = Math.max(maxX, b.maxX);
+            maxY = Math.max(maxY, b.maxY);
+          }
+          target = {
+            kind: "ink" as const,
+            imageId: await uploadBlob(await generateUploadUrl(), blob),
+            anchor: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
+          };
+        } else {
+          throw new Error("Select one text box, or some handwriting, to refine.");
+        }
+        await createRefinement({ pageId, action, target });
+        toast.success("Suggestion ready. Review it at the bottom right.", { id: toastId });
+      } catch (err) {
+        const message =
+          err && typeof err === "object" && "data" in err && typeof err.data === "string"
+            ? err.data
+            : err instanceof Error && !err.message.includes("[CONVEX")
+              ? err.message
+              : "Couldn't refine the selection. Please try again.";
+        toast.error(message, { id: toastId });
+      } finally {
+        setRefining(null);
+      }
+    },
+    [createRefinement, generateUploadUrl, pageId],
+  );
+
+  const acceptSuggestion = useCallback(
+    (sg: Doc<"suggestions">, finalText: string) => {
+      commit((prev) => {
+        const box = sg.targetKind === "text" ? prev.texts.find((t) => t.id === sg.targetId) : undefined;
+        if (box) {
+          return {
+            ...prev,
+            texts: prev.texts.map((t) =>
+              t.id === box.id
+                ? { ...t, content: finalText, h: Math.max(t.h, estimateTextHeight(finalText, t.w, t.fontSize)) }
+                : t,
+            ),
+          };
+        }
+        // Handwriting can't be rewritten in place: add a typed block beside it
+        // (right margin if there's room), otherwise below everything on the page.
+        const a = sg.anchor ?? { x: 60, y: 60, w: 0, h: 0 };
+        const fontSize = 20;
+        const occupied = [
+          ...prev.strokes.map((st) => {
+            const b = strokeBounds(st);
+            return { x1: b.minX - st.size, y1: b.minY - st.size, x2: b.maxX + st.size, y2: b.maxY + st.size };
+          }),
+          ...prev.texts.map((t) => ({ x1: t.x, y1: t.y, x2: t.x + t.w, y2: t.y + t.h })),
+        ];
+        const free = (x: number, y: number, w: number, h: number) =>
+          occupied.every((r) => x + w < r.x1 || x > r.x2 || y + h < r.y1 || y > r.y2);
+        const room = 1000 - (a.x + a.w) - 40;
+        let x = a.x + a.w + 24;
+        let y = a.y;
+        let w = Math.min(380, room);
+        if (room < 260 || !free(x, y, w, estimateTextHeight(finalText, w, fontSize))) {
+          const bottom = occupied.reduce((m, r) => Math.max(m, r.y2), 0);
+          x = 60;
+          y = bottom + 30;
+          w = 700;
+        }
+        return {
+          ...prev,
+          texts: [
+            ...prev.texts,
+            {
+              id: `t_ai_${Date.now().toString(36)}`,
+              x,
+              y,
+              w,
+              h: estimateTextHeight(finalText, w, fontSize),
+              content: finalText,
+              fontSize,
+              color: "#6d28d9",
+            },
+          ],
+        };
+      });
+      void resolveSuggestion({ suggestionId: sg._id, accept: true, finalText });
+      toast.success("Change applied", { action: { label: "Undo", onClick: () => undo() } });
+    },
+    [commit, resolveSuggestion, undo],
+  );
+
   if (!data || !meta) {
     return (
       <div className="flex-1 flex items-center justify-center text-zinc-400 bg-zinc-100">
@@ -346,7 +475,7 @@ export function PageEditor({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 min-h-0">
+    <div className="relative flex-1 flex flex-col min-w-0 min-h-0">
       <div className="px-4 py-2 flex items-center justify-center gap-3 border-b border-zinc-200 bg-zinc-50 flex-wrap">
         <Toolbar
           onUndo={undo}
@@ -355,8 +484,19 @@ export function PageEditor({
           canRedo={historySize.redo > 0}
         />
         <IndexStatus status={indexStatus} onIndexNow={() => void runIndex()} />
+        {tool === "select" && selectedIds.length > 0 && (
+          <RefineBar busy={refining} onRefine={(a) => void onRefine(a)} />
+        )}
       </div>
       <CanvasBoard data={data} meta={meta} onCommit={commit} />
+      <SuggestionCards
+        suggestions={suggestions ?? []}
+        onAccept={acceptSuggestion}
+        onReject={(sg) => {
+          void resolveSuggestion({ suggestionId: sg._id, accept: false });
+          toast("Suggestion rejected; your page is unchanged");
+        }}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AuthGate } from "@/components/AuthGate";
 import { PageSidebar } from "@/components/pages/PageSidebar";
 import { PageEditor, SaveStatus } from "@/components/canvas/PageEditor";
@@ -46,12 +47,18 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
   );
 }
 
-function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
+function ProjectEditor({
+  projectId,
+  initialPageId,
+}: {
+  projectId: Id<"projects">;
+  initialPageId: Id<"pages"> | null;
+}) {
   const convex = useConvex();
   const project = useQuery(api.projects.get, { projectId });
   const pages = useQuery(api.pages.listForProject, { projectId });
   const renameProject = useMutation(api.projects.rename);
-  const [selectedPageId, setCurrentPageId] = useState<Id<"pages"> | null>(null);
+  const [selectedPageId, setCurrentPageId] = useState<Id<"pages"> | null>(initialPageId);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [exporting, setExporting] = useState(false);
   const [showAI, setShowAI] = useState(false);
@@ -205,9 +212,16 @@ export function ProjectClient({
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = use(params);
+  // ?page=<pageId> opens a specific page (links from quizzes). Keyed so a new
+  // ?page= takes effect even when Next restores this route's previous state.
+  const pageParam = useSearchParams().get("page") as Id<"pages"> | null;
   return (
     <AuthGate>
-      <ProjectEditor projectId={projectId as Id<"projects">} />
+      <ProjectEditor
+        key={pageParam ?? "first"}
+        projectId={projectId as Id<"projects">}
+        initialPageId={pageParam}
+      />
     </AuthGate>
   );
 }

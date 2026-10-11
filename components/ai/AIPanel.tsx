@@ -6,7 +6,9 @@ import { useUIMessages, useSmoothText, type UIMessage } from "@convex-dev/agent/
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Markdown } from "./Markdown";
-import { Send, X, Trash2, Sparkles, Loader2 } from "lucide-react";
+import { Send, X, Trash2, Sparkles, Loader2, Lightbulb, FileText, ListChecks } from "lucide-react";
+import { SummaryDialog } from "./SummaryDialog";
+import { QuizBuilder } from "@/components/quiz/QuizBuilder";
 import { toast } from "sonner";
 
 type Scope = "page" | "project";
@@ -62,6 +64,9 @@ export function AIPanel({
   const [scope, setScope] = useState<Scope>("project");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  // "explain": the next question is answered as a simpler explanation
+  const [explainMode, setExplainMode] = useState(false);
+  const [dialog, setDialog] = useState<"summary" | "quiz" | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { results: messages } = useUIMessages(
@@ -90,7 +95,9 @@ export function AIPanel({
         prompt,
         scope,
         pageId: scope === "page" && currentPageId ? currentPageId : undefined,
+        mode: explainMode ? "explain" : "ask",
       });
+      setExplainMode(false);
     } catch (err) {
       console.error(err);
       toast.error("Couldn't send your question");
@@ -161,6 +168,35 @@ export function AIPanel({
       </div>
 
       <form onSubmit={onSend} className="shrink-0 border-t border-zinc-200 p-3 flex flex-col gap-2">
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setExplainMode((m) => !m)}
+            aria-pressed={explainMode}
+            className={`flex-1 flex items-center justify-center gap-1 rounded-lg border px-2 py-1 text-xs ${
+              explainMode ? "border-amber-400 bg-amber-50 text-amber-800" : "border-zinc-200 text-zinc-600 hover:bg-zinc-50"
+            }`}
+            title="Explain a concept in simpler words, from your notes"
+          >
+            <Lightbulb size={13} /> Explain
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog("summary")}
+            className="flex-1 flex items-center justify-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-50"
+            title={scope === "page" ? "Summarise this page" : "Summarise the whole notebook"}
+          >
+            <FileText size={13} /> Summarize
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog("quiz")}
+            className="flex-1 flex items-center justify-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-50"
+            title="Create a quiz from your notes"
+          >
+            <ListChecks size={13} /> Quiz
+          </button>
+        </div>
         <div className="flex rounded-lg bg-zinc-100 p-0.5 text-xs" role="radiogroup" aria-label="Answer from">
           {(
             [
@@ -193,7 +229,13 @@ export function AIPanel({
               }
             }}
             rows={2}
-            placeholder={scope === "page" ? "Ask about this page…" : "Ask about your notes…"}
+            placeholder={
+              explainMode
+                ? "Which concept should I explain?"
+                : scope === "page"
+                  ? "Ask about this page…"
+                  : "Ask about your notes…"
+            }
             className="flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
           />
           <button
@@ -206,6 +248,25 @@ export function AIPanel({
           </button>
         </div>
       </form>
+      {dialog === "summary" && (
+        <SummaryDialog
+          projectId={projectId}
+          scope={scope === "page" && currentPageId ? "page" : "project"}
+          pageId={currentPageId}
+          onCitation={onCitation}
+          citationLabel={citationLabel}
+          onInserted={onJumpToPage}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "quiz" && (
+        <QuizBuilder
+          projectId={projectId}
+          pageId={currentPageId}
+          initialScope={scope}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </aside>
   );
 }

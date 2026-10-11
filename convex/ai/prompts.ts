@@ -17,8 +17,13 @@ If the page is blank or unreadable, return empty fields.`;
 export const NOT_IN_NOTES =
   "I couldn't find this in your notes. Try rephrasing, or ask me to explain it from general knowledge (it'll be clearly labelled as not from your notes).";
 
-export function groundedInstructions(notes: string, borderline: boolean) {
-  return `You are a study assistant answering ONLY from the student's own notes below.
+export function groundedInstructions(
+  notes: string,
+  borderline: boolean,
+  guide?: string,
+) {
+  return `You are a study assistant answering ONLY from the student's own notes below.${guide ? `
+${guide}` : ""}
 Rules:
 - Use only the notes inside <notes>. Earlier messages in the conversation are context for what the student means, never a source of facts.
 - Do not add outside knowledge unless the student explicitly asks for a general-knowledge explanation; if they do, start that part with "**General knowledge (not from your notes):**".
@@ -57,27 +62,57 @@ export const NOT_IN_LIBRARY =
   "I couldn't find this in the group library. Try rephrasing, or check your own notes.";
 
 export const SUMMARY_PROMPT = `Summarise the student's notes below. Output markdown with exactly these sections:
-## Overview — 2-3 sentences
-## Key points — bullet list
-## Key terms — term: one-line definition
-Stay strictly within the notes. Cite pages like [Page 2] where helpful.`;
+## Overview
+2-3 sentences.
+## Key points
+A bullet list. End each bullet with the page it came from, like [Page 2].
+## Key terms
+A bullet list of **term**: one-line definition, from the notes.
+Stay strictly within the notes; never add facts they don't contain. Write math in LaTeX.`;
 
-export const EXPLAIN_PROMPT = `Explain the requested concept in simpler words, using the student's own notes below as the base. Build on their wording and examples. Cite pages like [Page 2]. If the notes don't cover it, say so.`;
+export const MERGE_SUMMARIES_PROMPT = `Below are summaries of consecutive parts of one notebook. Merge them into a single summary with exactly the same sections (Overview, Key points, Key terms). Remove duplicates, keep every [Page N] citation, add nothing new.`;
 
-export const QUIZ_PROMPT = `Generate quiz questions strictly from the student's notes below. Every question must be answerable from the notes alone. Give each question a short topic tag (reuse the same tag for related questions) and the source page number it came from.`;
+export const EXPLAIN_GUIDE = `The student wants a concept explained. Explain it in simpler words than the notes use, building on their own wording and examples: a one-line plain definition first, then the idea step by step, then an example from the notes if there is one. Cite pages like [Page 2].`;
+
+export function quizPrompt(args: {
+  count: number;
+  types: string[];
+  difficulty: string;
+  focusTopics?: string[];
+}) {
+  const kinds = args.types
+    .map((t) =>
+      t === "mcq"
+        ? "multiple choice (exactly 4 options, one correct; set correctOption to its 0-based index)"
+        : t === "truefalse"
+          ? 'true/false (answer "True" or "False"; options empty)'
+          : "short answer (a 1-3 sentence expected answer; options empty)",
+    )
+    .join("; ");
+  return `Write ${args.count} quiz questions strictly from the student's notes below. Every question must be answerable from the notes alone.
+Question types to mix: ${kinds}.
+Difficulty: ${args.difficulty} (easy = recall of a stated fact; medium = understanding or comparing; hard = applying or combining ideas from the notes).${
+    args.focusTopics?.length ? `
+Focus mostly on these topics: ${args.focusTopics.join(", ")}.` : ""
+  }
+For every question give: a short topic tag (reuse the same tag for related questions), sourcePage = the page number shown in the notes label it came from, and a one-sentence explanation of the correct answer citing that page.
+For non-multiple-choice questions set correctOption to -1. Do not repeat questions.`;
+}
+
+export const GRADING_PROMPT = `Grade each student's short answer against the expected answer and the notes. Be fair: accept paraphrases, synonyms and partial wording when the key idea is right; mark it incorrect when the key idea is missing or wrong. For each answer give correct (true/false) and one short sentence of feedback addressed to the student.`;
 
 export const FLASHCARD_PROMPT = `Create flashcards from the student's notes below. front = a question or term, back = a concise answer or definition taken from the notes. Include the source page number for each card.`;
 
 export const REVISION_PROMPT = `Create a one-page revision sheet from the student's notes below. Output markdown with sections: Key concepts, Definitions, Formulas (LaTeX), Likely exam questions. Stay strictly within the notes.`;
 
+// Refinements land in plain-text boxes on the canvas: no markdown.
+const PLAIN = "Return plain text only: no markdown symbols (#, *, **, tables). Use \"• \" for bullets and line breaks between points. Keep formulas as written. Never add facts that aren't in the text.";
 export const REFINE_PROMPTS: Record<string, string> = {
-  simplify: "Rewrite the text in simpler, clearer words. Keep all facts.",
-  grammar: "Fix grammar, spelling and punctuation. Change nothing else.",
-  structure:
-    "Restructure the text into clear bullet points (or a markdown table if comparative). Keep all facts.",
-  improve:
-    "Improve this as an exam answer: clearer structure, correct terminology, nothing invented.",
-  exam: "Rewrite the text as a model exam answer: definition first, key points, example if present in the text.",
+  simplify: `Rewrite the text in simpler, clearer words a first-year student would understand. Keep every fact. ${PLAIN}`,
+  grammar: `Fix grammar, spelling and punctuation only. Keep the wording, order and meaning otherwise unchanged. ${PLAIN}`,
+  structure: `Restructure the text into short, clear bullet points grouped logically. Keep every fact. ${PLAIN}`,
+  improve: `Improve the text as a study note: clearer sentences, correct terminology, logical order. Keep every fact. ${PLAIN}`,
+  exam: `Rewrite the text as a model exam answer: a one-line definition first, then the key points, then an example if the text has one. Keep every fact. ${PLAIN}`,
 };
 
-export const SHORT_ANSWER_GRADING_PROMPT = `Grade the student's short answer against the expected answer and the notes. Be fair: accept paraphrases and partial wording if the meaning is right. Return whether it is correct and one sentence of feedback.`;
+export const READ_INK_PROMPT = `Transcribe the handwriting in this image exactly as written (plain text, keep line breaks). Do not correct or rephrase it.`;
