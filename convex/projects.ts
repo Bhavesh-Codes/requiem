@@ -1,6 +1,8 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireUser, requireProject } from "./helpers";
+import { getExtraction } from "./indexing";
+import { deletePageFromIndex } from "./rag";
 
 export const list = query({
   args: {},
@@ -75,11 +77,12 @@ export const remove = mutation({
       if (page.dataFileId) await ctx.storage.delete(page.dataFileId);
       if (page.thumbnailId) await ctx.storage.delete(page.thumbnailId);
       if (page.imageId) await ctx.storage.delete(page.imageId);
-      const extraction = await ctx.db
-        .query("pageExtractions")
-        .withIndex("by_page", (q) => q.eq("pageId", page._id))
-        .unique();
-      if (extraction) await ctx.db.delete("pageExtractions", extraction._id);
+      const extraction = await getExtraction(ctx, page._id);
+      if (extraction) {
+        if (extraction.jobId) await ctx.scheduler.cancel(extraction.jobId);
+        await ctx.db.delete("pageExtractions", extraction._id);
+      }
+      await deletePageFromIndex(ctx, args.projectId, page._id);
       await ctx.db.delete("pages", page._id);
     }
     await ctx.db.delete("projects", args.projectId);

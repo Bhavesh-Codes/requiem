@@ -11,7 +11,15 @@ import { PageEditor, SaveStatus } from "@/components/canvas/PageEditor";
 import { exportProjectPdf } from "@/lib/export/pdf";
 import { PageData, EMPTY_PAGE } from "@/lib/types";
 import { toast } from "sonner";
-import { ArrowLeft, FileDown, Check, Loader2, CircleAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  FileDown,
+  Check,
+  Loader2,
+  CircleAlert,
+  Sparkles,
+} from "lucide-react";
+import { AIPanel } from "@/components/ai/AIPanel";
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   if (status === "saving" || status === "unsaved") {
@@ -43,6 +51,7 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
   const [selectedPageId, setCurrentPageId] = useState<Id<"pages"> | null>(null);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [exporting, setExporting] = useState(false);
+  const [showAI, setShowAI] = useState(false);
 
   // Default to the first page; recover if the selected page was deleted.
   const currentPageId =
@@ -120,6 +129,17 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
         <SaveIndicator status={status} />
         <div className="flex-1" />
         <button
+          onClick={() => setShowAI((s) => !s)}
+          aria-pressed={showAI}
+          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm border ${
+            showAI
+              ? "bg-zinc-900 text-white border-zinc-900"
+              : "border-zinc-200 hover:bg-zinc-50"
+          }`}
+        >
+          <Sparkles size={15} /> Ask AI
+        </button>
+        <button
           onClick={() => void onExport()}
           disabled={exporting}
           className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-50"
@@ -140,6 +160,15 @@ function ProjectEditor({ projectId }: { projectId: Id<"projects"> }) {
           <div className="flex-1 flex items-center justify-center text-zinc-400">
             Add a page to start.
           </div>
+        )}
+        {showAI && (
+          <AIPanel
+            projectId={projectId}
+            currentPageId={currentPageId}
+            pageIds={pages.map((p) => p._id)}
+            onJumpToPage={setCurrentPageId}
+            onClose={() => setShowAI(false)}
+          />
         )}
       </div>
     </div>
