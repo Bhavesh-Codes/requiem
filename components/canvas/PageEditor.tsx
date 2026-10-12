@@ -69,6 +69,8 @@ export function PageEditor({
   const lastSavedHash = useRef<string>("");
   const dirty = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastThumbSaveTime = useRef<number>(0);
+  const THUMB_INTERVAL_MS = 25_000;
   // mirror of `data` readable from handlers and the async save
   const latest = useRef<PageData | null>(null);
   // latest doSave, for effects that must not re-run when it changes
@@ -146,10 +148,23 @@ export function PageEditor({
             new Blob([json], { type: "application/json" }),
           );
         }
-        const thumbBlob = await renderPageToBlob(m, current, THUMB_PX_PER_PT);
-        const thumbnailId = thumbBlob
-          ? await uploadBlob(await generateUploadUrl(), thumbBlob)
-          : undefined;
+
+        // Only upload a new thumbnail if the page doesn't have one yet,
+        // or if at least 25 seconds elapsed since the last thumbnail upload.
+        // This avoids uploading dozens of images and re-invalidating the page list on every stroke.
+        const shouldUpdateThumb =
+          !page?.thumbnailId ||
+          Date.now() - lastThumbSaveTime.current > THUMB_INTERVAL_MS;
+
+        let thumbnailId: Id<"_storage"> | undefined;
+        if (shouldUpdateThumb) {
+          const thumbBlob = await renderPageToBlob(m, current, THUMB_PX_PER_PT);
+          if (thumbBlob) {
+            thumbnailId = await uploadBlob(await generateUploadUrl(), thumbBlob);
+            lastThumbSaveTime.current = Date.now();
+          }
+        }
+
         await savePage({
           pageId,
           data: dataFileId ? undefined : current,
@@ -168,7 +183,7 @@ export function PageEditor({
     })();
     inFlightSave.current = work;
     await work;
-  }, [generateUploadUrl, onStatus, pageId, savePage]);
+  }, [generateUploadUrl, onStatus, page?.thumbnailId, pageId, savePage]);
 
   useEffect(() => {
     doSaveRef.current = doSave;

@@ -17,15 +17,61 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
+const PDF_CACHE_NAME = "kitaabi-pdf-cache-v1";
+
+// Normalizes a URL by stripping dynamic query tokens (?token=...)
+// so storage files have a stable cache key across requests.
+export function cleanPdfUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return url.split("?")[0];
+  }
+}
+
+// Persistent browser cache for PDF bytes.
+// Prevents downloading multi-megabyte PDFs from Convex storage repeatedly.
+async function fetchPdfBytesWithCache(url: string): Promise<ArrayBuffer> {
+  const cleanKey = cleanPdfUrl(url);
+  if (typeof window !== "undefined" && "caches" in window) {
+    try {
+      const cache = await caches.open(PDF_CACHE_NAME);
+      const match = await cache.match(cleanKey);
+      if (match) {
+        return await match.arrayBuffer();
+      }
+      const res = await fetch(url);
+      if (res.ok) {
+        // Cache response using clean key (without dynamic query token)
+        try {
+          await cache.put(cleanKey, res.clone());
+        } catch {
+          // ignore cache quota issues if device storage is constrained
+        }
+        return await res.arrayBuffer();
+      }
+    } catch {
+      // Fall through to plain fetch if CacheStorage is blocked/unavailable
+    }
+  }
+  const res = await fetch(url);
+  return await res.arrayBuffer();
+}
+
 const docCache = new Map<string, Promise<PDFDocumentProxy>>();
 
 // One loaded document per file URL, shared by every page that uses it.
 export function loadPdf(url: string): Promise<PDFDocumentProxy> {
-  let doc = docCache.get(url);
+  const key = cleanPdfUrl(url);
+  let doc = docCache.get(key);
   if (!doc) {
-    doc = loadPdfJs().then((pdfjs) => pdfjs.getDocument({ url }).promise);
-    doc.catch(() => docCache.delete(url));
-    docCache.set(url, doc);
+    doc = (async () => {
+      const bytes = await fetchPdfBytesWithCache(url);
+      return await loadPdfFromBytes(bytes);
+    })();
+    doc.catch(() => docCache.delete(key));
+    docCache.set(key, doc);
   }
   return doc;
 }
@@ -62,14 +108,15 @@ export async function renderPdfPage(
 
 // Rendered backgrounds, so switching pages or re-rendering ink is instant.
 const renderCache = new Map<string, Promise<HTMLCanvasElement>>();
-const RENDER_CACHE_MAX = 16;
+const RENDER_CACHE_MAX = 32;
 
 export function renderPdfPageCached(
   url: string,
   pageIndex: number,
   pxPerPt: number,
 ): Promise<HTMLCanvasElement> {
-  const key = `${url}#${pageIndex}@${pxPerPt.toFixed(3)}`;
+  const cleanKey = cleanPdfUrl(url);
+  const key = `${cleanKey}#${pageIndex}@${pxPerPt.toFixed(3)}`;
   let hit = renderCache.get(key);
   if (hit) {
     renderCache.delete(key);
