@@ -29,6 +29,10 @@ const FAQ = [
     q: "Can I study from just one page?",
     a: "Yes. Every AI action lets you pick the scope: this page, the whole project, or just the part you select on the canvas.",
   },
+  {
+    q: "Can it read answers aloud?",
+    a: "Yes. Tap Listen on any AI answer and it is read aloud using your device's built-in voice. No extra service or sign-up is needed.",
+  },
 ];
 
 const Plus = () => (

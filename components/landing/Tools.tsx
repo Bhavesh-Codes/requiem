@@ -90,6 +90,15 @@ const MockSelect = () => (
   </div>
 );
 
+const MockListen = () => (
+  <div className="mock mock--center">
+    <div className="mock__meta"><span>AI answer</span><span>Page 3 cited</span></div>
+    <p className="mock__lead">A table is in 3NF when every non-key attribute depends only on the key.</p>
+    <div className="mock__btns"><span className="is-know">🔊 Listen</span></div>
+    <span className="mock__small">Read aloud with your device&apos;s voice</span>
+  </div>
+);
+
 /* ---------------------------------- cards ---------------------------------- */
 
 const TOOLS: { title: string; text: string; emoji: string; n: string; mock: ReactNode; bg: string }[] = [
@@ -99,6 +108,7 @@ const TOOLS: { title: string; text: string; emoji: string; n: string; mock: Reac
   { title: "Revision sheet", text: "One page of key concepts, definitions, formulas and likely exam questions.", emoji: "📄", n: "04", mock: <MockSheet />, bg: "#fffdf4" },
   { title: "Refine", text: "Simplify, fix grammar or go exam-ready. Nothing changes until you accept.", emoji: "✨", n: "05", mock: <MockRefine />, bg: "var(--pale-green)" },
   { title: "Selection assist", text: "Lasso any part of a page, then explain, summarise or improve just that.", emoji: "🖍️", n: "06", mock: <MockSelect />, bg: "var(--pale-periwinkle)" },
+  { title: "Listen", text: "Listen: have any answer read aloud, so notes work for dyslexic, low-vision and tired eyes too.", emoji: "🔊", n: "07", mock: <MockListen />, bg: "#fff" },
 ];
 
 function Starburst({ n }: { n: string }) {

@@ -6,6 +6,7 @@ import { useUIMessages, useSmoothText, type UIMessage } from "@convex-dev/agent/
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Markdown } from "./Markdown";
+import { ListenButton } from "./ListenButton";
 import { Send, X, Trash2, Sparkles, Loader2, Lightbulb, FileText, ListChecks, Maximize2, Minimize2 } from "lucide-react";
 import { cx, textareaClass } from "@/components/ui/kit";
 import { LogoMark } from "@/components/landing/art";
@@ -35,6 +36,7 @@ function AssistantMessage({
       <Markdown onCitation={onCitation} citationLabel={citationLabel}>
         {text}
       </Markdown>
+      <ListenButton text={text} />
     </div>
   );
 }

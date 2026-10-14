@@ -533,10 +533,11 @@ html.rq-menu-open { overflow: hidden; }
   position: relative;
   display: flex;
   width: 100%;
-  height: 87.5em;
+  min-height: 87.5em;
   background: var(--yellow);
   clip-path: inset(0% round 0 0 10em 10em);
   overflow: hidden;
+  padding-bottom: 6em;
 }
 .rq .hero__bg {
   position: absolute;
@@ -574,7 +575,7 @@ html.rq-menu-open { overflow: hidden; }
   padding-top: 15em;
 }
 .rq .hero__header { display: flex; flex-direction: column; gap: 2em; }
-.rq .hero__title { max-width: 6em; }
+.rq .hero__title { max-width: 12em; line-height: 0.95; text-wrap: balance; }
 .rq .hero__paragraph { max-width: 30.25ch; }
 .rq .hero__text-outer {
   position: absolute;
