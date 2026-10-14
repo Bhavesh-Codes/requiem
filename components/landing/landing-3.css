@@ -34,9 +34,9 @@
     clip-path: inset(0% round 0 0 4em 4em);
   }
   .rq .hero__container { overflow: visible; }
-  .rq .hero__content { padding-top: 10.5em; }
-  .rq .hero__title { max-width: 100%; }
-  .rq .hero__paragraph { max-width: 26ch; }
+  .rq .hero__content { padding-top: 10.5em; max-width: 100%; }
+  .rq .hero__title { max-width: 100%; text-align: left; }
+  .rq .hero__paragraph { max-width: 34ch; text-align: left; }
   .rq .hero__sequence-element { translate: 0 0; scale: 1; }
   .rq .hero__book .nb { font-size: 0.62em; }
   .rq .hero__book--teal { left: auto; right: -5em; top: -4em; }

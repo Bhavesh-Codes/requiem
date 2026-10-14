@@ -113,36 +113,8 @@
 .rq .auth__switch button:hover:not(.is--on) { scale: 1.04; background: rgba(255, 255, 255, 0.7); }
 .rq .auth__switch button.is--on { background: #000; color: #fff; }
 .rq .auth__switch button:focus-visible,
-.rq .auth__google:focus-visible,
 .rq .auth__eye:focus-visible,
 .rq .auth__toggle:focus-visible { outline: 0.15em solid #000; outline-offset: 0.15em; }
-
-.rq .auth__google {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.7em;
-  width: 100%;
-  height: 3.1em;
-  border: 0.14em solid #000;
-  border-radius: 2em;
-  background: #fff;
-  font-size: 1.5em;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  transition: scale 0.35s var(--ease-bounce), background-color 0.2s;
-}
-.rq .auth__google:hover { scale: 1.025; background: var(--pale-yellow); }
-.rq .auth__google:active { scale: 0.96 0.94; }
-
-.rq .auth__or {
-  display: flex;
-  align-items: center;
-  gap: 1em;
-  font-size: 1.3em;
-  opacity: 0.55;
-}
-.rq .auth__or span { flex: 1; height: 0.12em; background: #000; opacity: 0.25; border-radius: 1em; }
 
 .rq .auth__form { display: flex; flex-direction: column; gap: 1.1em; }
 .rq .auth__field { display: flex; flex-direction: column; gap: 0.4em; }

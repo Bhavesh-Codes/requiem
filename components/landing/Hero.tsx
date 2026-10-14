@@ -136,12 +136,11 @@ export function Hero() {
         <div className="hero__content">
           <div className="hero__header">
             <h1 className="hero__title h-xxl" data-hero-title>
-              Handwritten notes, made searchable, revisable and accessible to every learner.
+              Handwritten notes, made searchable.
             </h1>
             <p className="hero__paragraph p-regular" data-hero-paragraph>
-              A study notebook where you write and draw your notes, and an AI
-              that answers only from what you wrote, with page citations. Every
-              answer can be read aloud.
+              A study notebook for your writing and sketches, with an AI
+              that answers only from your pages — cited and read aloud.
             </p>
           </div>
           <ButtonAlt href="/sign-in" data-button-alt="">

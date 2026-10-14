@@ -562,21 +562,22 @@ html.rq-menu-open { overflow: hidden; }
 }
 .rq .hero__book { position: absolute; }
 .rq .hero__book--teal { left: 4.5em; top: -12em; }
-.rq .hero__book--blue { left: 77em; top: 21em; }
-.rq .hero__book--red { left: 21em; top: 58em; }
+.rq .hero__book--blue { left: 84em; top: 24em; }
+.rq .hero__book--red { left: 16em; top: 62em; }
 .rq .hero__container { position: relative; z-index: 2; overflow: hidden; }
 .rq .hero__content {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1em;
+  gap: 2.6em;
   margin-left: -0.25em;
   padding-top: 15em;
+  max-width: 76em;
 }
-.rq .hero__header { display: flex; flex-direction: column; gap: 2em; }
-.rq .hero__title { max-width: 12em; line-height: 0.95; text-wrap: balance; }
-.rq .hero__paragraph { max-width: 30.25ch; }
+.rq .hero__header { display: flex; flex-direction: column; gap: 2.6em; max-width: 72em; }
+.rq .hero__title { max-width: 9em; line-height: 1.04; letter-spacing: -0.02em; text-align: left; text-wrap: balance; hyphens: none; }
+.rq .hero__paragraph { max-width: 44ch; text-align: left; line-height: 1.5; hyphens: none; }
 .rq .hero__text-outer {
   position: absolute;
   right: 3.25em;
